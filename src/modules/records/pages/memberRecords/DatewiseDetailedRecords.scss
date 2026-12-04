@@ -1,0 +1,229 @@
+@import '../shared/RecordsFilterExport.scss';
+
+body, .datewise-detailed-page, .records-card, .records-header-section, .records-table, .records-table th, .records-table td, .fw-semibold, .flex-grow-1, .form-label, .form-control, .form-select, .search-btn, .export-btn {
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+}
+
+.text-center {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.full-page-spinner {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 100vw;
+    background: rgba(255, 255, 255, 0.7);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.spinner-box {
+    text-align: center;
+}
+
+.datewise-detailed-page {
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  min-height: 100vh;
+  padding: 20px 0;
+
+  .records-container {
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+
+  .records-card, .filters-card, .totals-card {
+    border: none;
+    border-radius: 15px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    margin-bottom: 2rem;
+  }
+
+  .filters-card {
+    padding: 25px;
+  }
+
+  .records-card {
+    padding: 25px;
+  }
+
+  .totals-card {
+    padding: 18px 25px;
+    font-weight: 600;
+    color: #2c3e50;
+    background: linear-gradient(90deg, #e0e7ff 0%, #f5f7fa 100%);
+    border-left: 5px solid #667eea;
+  }
+
+  .form-label-modern {
+    font-weight: 500;
+    margin-bottom: 0.3rem;
+    font-size: 0.95rem;
+    color: #333;
+  }
+
+  .form-select-modern, .form-control-modern {
+    border-radius: 6px;
+    font-size: 0.95rem;
+    border: 1.5px solid #e9ecef;
+    width: 120px;
+    max-width: 100%;
+    transition: border-color 0.2s;
+    &:focus {
+      border-color: #667eea;
+      box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.15);
+      outline: none;
+    }
+  }
+
+
+  .export-btn {
+    border-radius: 8px;
+    font-weight: 600;
+    padding: 8px 18px;
+    margin-right: 10px;
+    // background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(90deg, #2b50a1 0%, #4c75d1 100%);
+
+    color: #fff;
+    border: none;
+    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.10);
+    transition: background 0.2s, box-shadow 0.2s;
+    &:hover {
+      background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+      box-shadow: 0 4px 16px rgba(102, 126, 234, 0.18);
+      color: #fff;
+    }
+  }
+
+  .group-header-card {
+    background: linear-gradient(90deg, #e0e7ff 0%, #f5f7fa 100%);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(102, 126, 234, 0.10);
+    padding: 8px 16px 6px 14px;
+    margin: 10px 0 4px 0;
+    display: flex;
+    align-items: center;
+    border-left: 6px solid #667eea;
+    border-bottom: 1.5px solid #d1d5db;
+    min-height: 36px;
+  }
+  .group-header-title {
+    font-size: 1.22rem;
+    font-weight: 700;
+    color: #2d3a5a;
+    letter-spacing: 0.02em;
+    text-shadow: 0 1px 2px rgba(102, 126, 234, 0.08);
+  }
+
+  .datewise-section-card {
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 2px 12px rgba(102, 126, 234, 0.08);
+    margin-bottom: 24px;
+    padding: 0 0 12px 0;
+    border: 1.5px solid #e0e7ff;
+    transition: box-shadow 0.2s;
+    &:hover {
+      box-shadow: 0 4px 24px rgba(102, 126, 234, 0.16);
+    }
+  }
+  .section-table {
+    border-radius: 12px;
+    overflow: hidden;
+    width: 100%;
+    background: #f8fafc;
+    margin-bottom: 0;
+    th, td {
+      vertical-align: middle;
+      font-size: 0.97rem;
+    }
+    th {
+      background: linear-gradient(90deg, #2b50a1 0%, #4c75d1 100%);
+      color: #fff;
+      font-weight: 600;
+      border: none;
+    }
+    tr {
+      transition: background 0.2s;
+    }
+    tbody tr:nth-child(even) {
+      background: #f5f7fa;
+    }
+    tbody tr:hover {
+      background: #e0e7ff;
+    }
+  }
+  .totals-table-wrapper {
+    margin-top: 8px;
+    margin-bottom: 0;
+    padding: 0;
+  }
+  .section-totals-table {
+    border-radius: 8px;
+    background: #f0f7ff;
+    th {
+      background: #e0e7ff;
+      color: #2d3a5a;
+      font-weight: 700;
+    }
+    td {
+      font-weight: 600;
+      color: #2b50a1;
+    }
+  }
+
+  .records-actions-card {
+    border: none;
+    border-radius: 14px;
+    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.07);
+    background: rgba(255,255,255,0.97);
+    padding: 16px 24px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .select-device {
+    width: 120px;
+  }
+  .select-date {
+    width: 140px;
+  }
+  .select-shift {
+    width: 110px;
+  }
+  .select-milktype {
+    width: 120px;
+  }
+  .select-viewmode {
+    width: 140px;
+  }
+  .select-member {
+    width: 130px;
+  }
+}
+
+.btn-outline-primary {
+  background: #2b50a1 !important;
+  color: #fff !important;
+  border: 1.5px solid #2b50a1 !important;
+}
+
+.btn-outline-primary:hover, .btn-outline-primary:focus {
+  background: #1a3570 !important;
+  color: #fff !important;
+  border-color: #1a3570 !important;
+}
+
+.table-group-header {
+  background: #2b50a1 !important;
+  color: #fff !important;
+} 

@@ -1,0 +1,395 @@
+:root {
+  --primary: #2b50a1;
+  --primary-dark: #185abc;
+  --primary-light: #e3f0fd;
+  --card-radius: 10px;
+  --card-shadow: 0 2px 16px rgba(60, 80, 120, 0.10);
+  --font-stack: 'Roboto', 'Segoe UI', 'Arial', sans-serif;
+}
+
+.modern-login-container {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    font-family: var(--font-stack);
+    // background: #2b50a1;
+    background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%) !important;
+
+}
+
+.login-background,
+.login-background-overlay {
+    display: none;
+}
+
+.login-content {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 370px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.login-card {
+    background: #fff;
+    border-radius: var(--card-radius);
+    padding: 40px 32px 32px 32px;
+    box-shadow: var(--card-shadow);
+    border: none;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    animation: fadeInUp 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.login-header {
+    text-align: center;
+    margin-bottom: 28px;
+    .logo-container {
+        margin-bottom: 18px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        .logo {
+            height: 40px;
+            width: auto;
+            filter: none;
+        }
+    }
+    .welcome-text {
+        font-size: 1.5rem;
+        font-weight: 500;
+        color: #202124;
+        margin-bottom: 6px;
+        letter-spacing: 0;
+    }
+    .subtitle {
+        font-size: 1rem;
+        color: #5f6368;
+        margin: 0;
+        font-weight: 400;
+    }
+}
+
+.login-form {
+    width: 100%;
+    .form-group {
+        margin-bottom: 18px;
+    }
+    .input-wrapper {
+        position: relative;
+        display: flex;
+        align-items: center;
+        background: #f1f3f4;
+        border-radius: 6px;
+        border: 1px solid #dfe1e5;
+        transition: border-color 0.2s, box-shadow 0.2s;
+        overflow: hidden;
+        &:focus-within {
+            border-color: var(--primary);
+            background: #fff;
+            box-shadow: 0 0 0 2px #e3f0fd;
+        }
+        &:hover {
+            background: #eaf1fb;
+        }
+    }
+    .input-icon {
+        padding: 0 12px;
+        font-size: 1.1rem;
+    }
+    .input-icon.email {
+        color: #1a73e8;
+        // color: #fbbc04;
+
+    }
+    .input-icon.password {
+        //color: #fbbc04;
+        color: #1a73e8;
+    }
+    .input-icon.eye {
+        //color: #34a853;
+        color: #434543;
+
+    }
+    .custom-floating-label {
+        flex: 1;
+        margin: 0;
+        .form-control {
+            border: none;
+            background: transparent;
+            padding: 16px 12px 6px;
+            font-size: 1rem;
+            color: #202124;
+            border-radius: 0;
+            font-family: var(--font-stack);
+            &:focus {
+                box-shadow: none;
+                background: transparent;
+            }
+            &::placeholder {
+                color: #8a9096;
+            }
+        }
+        .form-floating > .form-control:focus ~ label,
+        .form-floating > .form-control:not(:placeholder-shown) ~ label {
+            color: var(--primary);
+            font-weight: 500;
+        }
+        .form-floating > label {
+            padding: 16px 12px 6px;
+            color: #5f6368;
+            font-weight: 400;
+        }
+    }
+    .password-toggle {
+        background: none;
+        border: none;
+        padding: 12px;
+        color: #8a9096;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        &:hover {
+            color: var(--primary);
+        }
+        &:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    }
+    .login-button {
+        width: 100%;
+        padding: 15px;
+        font-size: 1.08rem;
+        font-weight: 500;
+        border-radius: 6px;
+        border: none;
+        //background: #2b50a1;
+        background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+
+        color: #fff;
+        transition: background 0.2s, box-shadow 0.2s;
+        margin-top: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 1px 4px rgba(60, 80, 120, 0.08);
+        letter-spacing: 0.2px;
+        &:hover, &:active {
+            background: #2b50a1;
+        }
+        &:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+        .spinner-border {
+            width: 1rem;
+            height: 1rem;
+        }
+    }
+}
+
+.login-footer {
+    text-align: center;
+    margin-top: 24px;
+    padding-top: 0;
+    border-top: none;
+    .footer-text {
+        font-size: 1.05rem;
+        color: whitesmoke;
+        margin: 0;
+        font-weight: 700;
+        text-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+}
+
+
+@media (max-width: 768px) {
+    .login-content {
+        padding: 0 16px;
+        max-width: 320px;
+    }
+    .login-card {
+        padding: 24px 20px 20px 20px;
+        margin: 10px 0;
+    }
+    .login-header {
+        margin-bottom: 20px;
+        .welcome-text {
+            font-size: 1.3rem;
+        }
+        .subtitle {
+            font-size: 0.9rem;
+        }
+        .logo {
+            height: 35px;
+        }
+    }
+    .login-form {
+        .form-group {
+            margin-bottom: 16px;
+        }
+        .input-wrapper {
+            border-radius: 6px;
+        }
+        .custom-floating-label {
+            .form-control {
+                padding: 14px 12px 4px;
+                font-size: 0.95rem;
+            }
+            .form-floating > label {
+                padding: 14px 12px 4px;
+                font-size: 0.9rem;
+            }
+        }
+        .input-icon {
+            padding: 0 10px;
+            font-size: 1rem;
+        }
+        .password-toggle {
+            padding: 10px;
+        }
+        .login-button {
+            padding: 12px;
+            font-size: 1rem;
+            margin-top: 6px;
+        }
+    }
+}
+
+@media (max-width: 480px) {
+    .login-content {
+        padding: 0 12px;
+        max-width: 300px;
+    }
+    .login-card {
+        padding: 20px 16px 16px 16px;
+        margin: 8px 0;
+    }
+    .login-header {
+        margin-bottom: 18px;
+        .welcome-text {
+            font-size: 1.2rem;
+        }
+        .subtitle {
+            font-size: 0.85rem;
+        }
+        .logo {
+            height: 30px;
+        }
+    }
+    .login-form {
+        .form-group {
+            margin-bottom: 14px;
+        }
+        .input-wrapper {
+            border-radius: 5px;
+        }
+        .custom-floating-label {
+            .form-control {
+                padding: 12px 10px 3px;
+                font-size: 0.9rem;
+            }
+            .form-floating > label {
+                padding: 12px 10px 3px;
+                font-size: 0.85rem;
+            }
+        }
+        .input-icon {
+            padding: 0 8px;
+            font-size: 0.9rem;
+        }
+        .password-toggle {
+            padding: 8px;
+        }
+        .login-button {
+            padding: 10px;
+            font-size: 0.95rem;
+            margin-top: 4px;
+        }
+    }
+}
+
+@media (max-width: 360px) {
+    .login-content {
+        padding: 0 8px;
+        max-width: 280px;
+    }
+    .login-card {
+        padding: 16px 12px 12px 12px;
+        margin: 6px 0;
+    }
+    .login-header {
+        margin-bottom: 16px;
+        .welcome-text {
+            font-size: 1.1rem;
+        }
+        .subtitle {
+            font-size: 0.8rem;
+        }
+        .logo {
+            height: 28px;
+        }
+    }
+    .login-form {
+        .form-group {
+            margin-bottom: 12px;
+        }
+        .input-wrapper {
+            border-radius: 4px;
+        }
+        .custom-floating-label {
+            .form-control {
+                padding: 10px 8px 2px;
+                font-size: 0.85rem;
+            }
+            .form-floating > label {
+                padding: 10px 8px 2px;
+                font-size: 0.8rem;
+            }
+        }
+        .input-icon {
+            padding: 0 6px;
+            font-size: 0.85rem;
+        }
+        .password-toggle {
+            padding: 6px;
+        }
+        .login-button {
+            padding: 8px;
+            font-size: 0.9rem;
+            margin-top: 2px;
+        }
+    }
+}
+  
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+  
+
+::-webkit-scrollbar,
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb:hover {
+    all: unset;
+}

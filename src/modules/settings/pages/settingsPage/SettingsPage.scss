@@ -1,0 +1,654 @@
+.settings-form {
+    background-color: #fff;
+    padding: 0.5rem;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.settings-form h3 {
+    margin-bottom: 1.5rem;
+    font-weight: 600;
+    font-size: 1.5rem;
+}
+
+.text-center {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.settings-form .form-label {
+    font-weight: 500;
+    margin-top: 0.8rem;
+    margin-bottom: 0.3rem;
+    font-size: 0.95rem;
+    color: #333;
+}
+
+.settings-form .form-select,
+.settings-form .form-control {
+    border-radius: 6px;
+    font-size: 0.95rem;
+}
+
+.settings-form .form-check {
+    margin-top: 0.75rem;
+}
+
+@media screen and (max-width: 768px) {
+    .settings-form {
+        padding: 0.5rem;
+    }
+
+    .settings-form h3 {
+        font-size: 1.2rem;
+    }
+}
+
+// Modern Settings Page Styles
+.settings-page {
+  background: #fff !important;
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+  min-height: 100vh;
+  padding: 20px 0;
+
+  .settings-container {
+    max-width: 1400px;
+  }
+
+  // Device Selection Card
+  .device-selection-card {
+    border: 1.5px solid #2b50a1;
+    border-radius: 15px;
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+
+    .device-selection-header {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      color: white;
+      border-radius: 15px 15px 0 0;
+      border: none;
+      padding: 10px 15px;
+      font-weight: 600;
+      font-size: 1.1rem;
+    }
+
+    .card-body {
+      padding: 25px;
+    }
+  }
+
+  // Loading and Error Cards
+  .loading-card,
+  .error-card {
+    border: none;
+    border-radius: 15px;
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    background: #f7faff;
+  }
+
+  // Main Settings Card
+  .settings-main-card {
+    border: 1.5px solid #2b50a1;
+    border-radius: 15px;
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    background: #f7faff;
+    overflow: hidden;
+
+    .settings-header {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      color: white;
+      border: none;
+      padding: 5px 15px;
+      font-weight: 600;
+      font-size: 1.1rem;
+
+      .device-id-badge {
+        font-size: 1.0rem;
+        font-weight: 500;
+         padding: 8px;
+        border-radius: 20px;
+        background: #f7faff !important;
+        color: #2b50a1 !important;
+        border: 2px solid #2b50a1 !important;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        transition: all 0.3s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.3) !important;
+          transform: translateY(-2px);
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+        }
+      }
+
+      .change-device-btn {
+        border: 2px solid rgba(255, 255, 255, 0.3);
+        color: white;
+        background: rgba(255, 255, 255, 0.1);
+        backdrop-filter: blur(10px);
+        font-weight: 500;
+        padding: 8px 16px;
+        border-radius: 20px;
+        transition: all 0.3s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.2);
+          border-color: rgba(255, 255, 255, 0.5);
+          transform: translateY(-2px);
+          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+      }
+    }
+  }
+
+  // Settings Sidebar
+  .settings-sidebar {
+    //background: #eaf1fb;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);  
+
+    border-right: 1.5px solid #2b50a1;
+    padding: 0;
+
+    .settings-nav {
+      padding: 10px 0;
+
+      .settings-nav-link {
+        border: none;
+        border-radius: 0;
+        padding: 10px 10px;
+        margin: 5px 15px;
+        color: #4f8fe8;
+        font-weight: 500;
+        transition: all 0.3s ease;
+        border-radius: 10px;
+
+        &:hover {
+          background: rgba(43, 80, 161, 0.08);
+          color: #2b50a1;
+          transform: translateX(5px);
+        }
+
+        &.active {
+          background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+          color: white;
+          box-shadow: 0 4px 15px rgba(43, 80, 161, 0.13);
+        }
+      }
+    }
+  }
+
+  .tab-header{
+    // padding:0px;
+    margin:0px;
+  }
+
+  // Settings Content
+  .settings-content {
+    .settings-tab-content {
+      .settings-tab-pane {
+        padding: 15px;
+        margin:0px;
+
+       
+
+        .tab-header2 {
+          // margin-bottom: 30px;
+          // padding-bottom: 20px;
+          // border-bottom: 2px solid #eaf1fb;
+
+          h5 {
+            color: #2b50a1;
+            font-weight: 700;
+            margin-bottom: 8px;
+          }
+
+          p {
+            color: #5f6368;
+            margin: 0;
+            font-size: 0.95rem;
+          }
+        }
+
+        .settings-section {
+          .setting-switch-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px;
+            margin-bottom: 15px;
+            background: #f7faff;
+            border-radius: 12px;
+            border: 1.5px solid #2b50a1;
+            transition: all 0.3s ease;
+
+            &:hover {
+              background: #fff;
+              box-shadow: 0 4px 15px rgba(43, 80, 161, 0.10);
+              transform: translateY(-2px);
+            }
+
+            .setting-switch-content {
+              display: flex;
+              align-items: center;
+              flex: 1;
+
+              .setting-switch-icon {
+                width: 50px;
+                height: 50px;
+                background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+                border-radius: 12px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-right: 15px;
+                color: white;
+                font-size: 1.2rem;
+              }
+
+              .setting-switch-text {
+                .setting-switch-label {
+                  font-weight: 600;
+                  color: #2b50a1;
+                  margin-bottom: 4px;
+                }
+
+                .setting-switch-description {
+                  color: #5f6368;
+                  font-size: 0.85rem;
+                  line-height: 1.4;
+                }
+              }
+            }
+
+            .setting-switch {
+              .form-check-input {
+                width: 3rem;
+                height: 1.5rem;
+                background-color: #eaf1fb;
+                border: none;
+                border-radius: 1rem;
+
+                &:checked {
+                  background-color: #2b50a1;
+                  border-color: #2b50a1;
+                }
+
+                &:focus {
+                  box-shadow: 0 0 0 0.2rem rgba(43, 80, 161, 0.15);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Form Controls
+  .form-label-modern {
+    font-weight: 600;
+    color: #2b50a1;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+  }
+
+  .form-select-modern,
+  .form-control-modern {
+    border: 2px solid #e9ecef;
+    border-radius: 10px;
+    padding: 12px 15px;
+    font-size: 0.95rem;
+    transition: all 0.3s ease;
+    background: #fff;
+    width: 100%;
+
+    &:focus {
+      border-color: #2b50a1;
+      box-shadow: 0 0 0 0.2rem rgba(43, 80, 161, 0.15);
+      outline: none;
+    }
+
+    &:hover {
+      border-color: #4f8fe8;
+    }
+  }
+
+  // Special Commission Section
+  .special-commission-section {
+    // background: #f7faff;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+    padding: 20px;
+    border-radius: 12px;
+    border: 1.5px solid #2b50a1;
+    margin-top: 20px;
+    transition: all 0.3s ease;
+
+    .form-label-modern {
+      margin-bottom: 15px;
+    }
+
+    &.disabled-section {
+      //background: #f7faff;
+      background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+      opacity: 0.6;
+      border-color: #eaf1fb;
+    }
+  }
+
+  // Commission Disabled Message
+  .commission-disabled-message {
+    margin-top: 20px;
+
+    .alert {
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #e3f0fd 0%, #b3d1fa 100%);
+      color: #2b50a1;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      padding: 15px 20px;
+    }
+  }
+
+  // Disabled Form Controls
+  .form-control-modern:disabled,
+  .form-select-modern:disabled {
+    background-color: #f7faff;
+    opacity: 0.6;
+    cursor: not-allowed;
+    border-color: #eaf1fb;
+    color: #5f6368;
+
+    &:hover {
+      border-color: #eaf1fb;
+    }
+
+    &:focus {
+      border-color: #eaf1fb;
+      box-shadow: none;
+    }
+  }
+
+  // Save Button
+  .save-button-container {
+    text-align: center;
+    margin-top: 20px;
+    padding: 10px;
+
+    .save-button {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      border: none;
+      border-radius: 12px;
+      padding: 15px 40px;
+      font-weight: 700;
+      font-size: 1.5rem;
+      box-shadow: 0 8px 25px rgba(43, 80, 161, 0.13);
+      transition: all 0.3s ease;
+      color: whitesmoke;
+
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 12px 35px rgba(43, 80, 161, 0.18);
+      }
+
+      &:disabled {
+        background: #6c757d;
+        transform: none;
+        box-shadow: none;
+        cursor: not-allowed;
+      }
+
+      &:not(:disabled):active {
+        transform: translateY(0);
+      }
+    }
+  }
+
+  // Responsive Design
+  @media (max-width: 768px) {
+    .settings-sidebar {
+      border-right: none;
+      border-bottom: 1px solid #dee2e6;
+
+      .settings-nav {
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 15px;
+
+        .settings-nav-link {
+          white-space: nowrap;
+          margin: 0 5px;
+        }
+      }
+    }
+
+    .settings-content {
+      
+      .settings-tab-content {
+        .settings-tab-pane {
+          padding: 20px;
+
+          .settings-section {
+            .setting-switch-item {
+              flex-direction: column;
+              align-items: flex-start;
+              gap: 15px;
+
+              .setting-switch-content {
+                width: 100%;
+              }
+
+              .setting-switch {
+                align-self: flex-end;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    .save-button-container {
+      .save-button {
+        width: 100%;
+        // padding: 15px 20px;
+      }
+    }
+  }
+
+  // Animation for tab transitions
+  .settings-tab-pane {
+    animation: fadeIn 0.3s ease-in-out;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  // Custom scrollbar for sidebar
+  .settings-sidebar {
+    .settings-nav {
+      &::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+
+      &::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 3px;
+      }
+
+      &::-webkit-scrollbar-thumb {
+        background: #c1c1c1;
+        border-radius: 3px;
+
+        &:hover {
+          background: #a8a8a8;
+        }
+      }
+    }
+  }
+
+  // Save Settings Card
+  .save-settings-card {
+    // border: none;
+    border-radius: 20px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    // background: rgba(255, 255, 255, 0.95);
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+    border-color: #2b50a1;
+    backdrop-filter: blur(10px);
+    border-left: 4px solid #28a745;
+
+    .save-settings-info {
+      .save-settings-title {
+        color: #2c3e50;
+        font-weight: 700;
+        margin-bottom: 8px;
+        font-size: 1.1rem;
+      }
+
+      .save-settings-description {
+        color: #6c757d;
+        margin: 0;
+        font-size: 0.95rem;
+      }
+    }
+
+    .save-settings-actions {
+      align-items: center;
+      .save-button {
+        // background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+        background:  linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%)      !important;
+
+        border: none;
+        border-radius: 12px;
+        padding: 8px 12px;
+        font-weight: 600;
+        font-size: 1.1rem;
+        transition: all 0.3s ease;
+        box-shadow: 0 4px 15px rgba(40, 167, 69, 0.3);
+
+        &:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 8px 25px rgba(40, 167, 69, 0.4);
+          background:  linear-gradient(135deg, #5380e0 0%, #4f8fe8 100%)      !important;
+        }
+
+        &:disabled {
+          background: #6c757d;
+          transform: none;
+          box-shadow: none;
+          cursor: not-allowed;
+        }
+      }
+    }
+  }
+}
+
+.milk-analyzer-btn {
+  //background-color: #f5f7fa;
+  
+  border: 1px solid #d1d5db;
+  color: #333;
+  margin-right: 8px;
+  margin-bottom: 8px;
+  transition: background 0.2s, color 0.2s;
+}
+
+.milk-analyzer-btn.active,
+.milk-analyzer-btn:checked,
+.milk-analyzer-btn[aria-pressed="true"] {
+  background-color: #007bff;
+  color: #fff;
+  border-color: #007bff;
+}
+
+.milk-analyzer-btn:last-child {
+  margin-right: 0;
+}
+
+.change-device-btn {
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+  font-size: 1.15rem !important;
+  padding: 8px 16px !important;
+  margin-left: 8px !important;
+}
+
+.change-device-btn:hover, .change-device-btn:focus {
+  background: #e3f0fd !important;
+  color: #2b50a1 !important;
+  border-color: #2b50a1 !important;
+}
+
+.device-id-badge, .change-device-btn {
+  background: #f7faff !important;
+  color: #2b50a1 !important;
+}
+
+.change-device-btn svg {
+  margin-right: 4px !important;
+}
+
+.change-device-badge {
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.change-device-badge:hover, .change-device-badge:focus {
+  background: #e3f0fd !important;
+  color: #2b50a1 !important;
+}
+
+.setting-switch .form-check-input:checked {
+  background-color: #2b50a1 !important;
+  border-color: #2b50a1 !important;
+}
+
+.save-settings-card .save-button {
+  background: #2b50a1 !important;
+  color: #fff !important;
+  border: 2px solid #2b50a1 !important;
+}
+
+.save-settings-card .save-button:hover, .save-settings-card .save-button:focus {
+  background: #1a3570 !important;
+  color: #fff !important;
+  border-color: #1a3570 !important;
+}
+
+.setting-switch .form-check-input,
+.save-settings-card .save-button {
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+}
+
+.settings-header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap; /* important for wrapping */
+}
+
+@media (max-width: 767.98px) {
+  .settings-header-content {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .device-actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+}

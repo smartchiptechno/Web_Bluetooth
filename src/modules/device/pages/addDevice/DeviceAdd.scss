@@ -1,0 +1,331 @@
+// Modern Device Add Page Styles
+.device-add-page {
+  //background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  font-family: 'Roboto', 'Segoe UI', 'Arial', 'sans-serif';
+
+  min-height: 100vh;
+  padding: 20px 0;
+
+  .device-add-container {
+    max-width: 1200px;
+  }
+
+  // Page Title Section
+  .pageTitleSpace {
+    padding: 20px 0;
+    margin: 20px 0 30px 0;
+    //background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+    border-radius: 15px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+  }
+
+  .back-btn {
+    border-radius: 10px;
+    padding: 10px 10px;
+    font-weight: 700;
+    transition: all 0.3s ease;
+    background: #2b50a1;
+    border: 1.5px solid #2b50a1;
+    color: #fff;
+
+    &:hover {
+      background: #1a3570;
+      color: #fff;
+      transform: translateY(-2px);
+    }
+  }
+
+  .page-title {
+    color: #2b50a1;
+    font-weight: 700;
+    margin: 0;
+    font-size: 2rem;
+  }
+
+  .page-subtitle {
+    color: #5f6368;
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .device-preview {
+    // background: #f7faff;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+    border-radius: 10px;
+    padding: 15px 20px;
+    text-align: center;
+    box-shadow: 0 4px 15px rgba(43, 80, 161, 0.10);
+
+    .preview-label {
+      color: #5f6368;
+      font-size: 0.9rem;
+      margin-bottom: 5px;
+    }
+
+    .preview-value {
+      color: #2b50a1;
+      font-weight: 700;
+      font-size: 1.2rem;
+    }
+  }
+
+  // Device Form Card
+  .device-form-card {
+    border: 1.5px solid #2b50a1;
+    border-radius: 20px;
+   // background: #f7faff;
+   background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    overflow: hidden;
+    animation: slideInUp 0.6s ease-out;
+
+  
+
+    .form-header {
+      // background: #2b50a1;
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+
+      border: none;
+      padding: 10px 15px;
+
+      .form-title {
+        color: whitesmoke;
+        font-weight: 700;
+        margin: 0;
+        font-size: 1.5rem;
+        display: flex;
+        align-items: center;
+      }
+    }
+  }
+
+  // Form Controls
+  .form-label-modern {
+    font-weight: 500;
+    color: black;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    font-size: 0.95rem;
+    margin-right: 5px;
+    font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;  }
+
+  // .form-icon-modern{
+  //   color: #2b50a1;
+  //   margin-right: 5px;
+  // }
+
+  .form-control-modern {
+    border: 2px solid #e9ecef;
+    border-radius: 12px;
+    padding: 10px;
+    font-size: 0.95rem;
+    transition: all 0.3s ease;
+    background: #fff;
+    bORDER-color: #e0e0e0;
+
+
+    &:focus {
+      border-color: #667eea;
+      box-shadow: 0 0 0 0 rgba(102, 126, 234, 0.25);
+      outline: none;
+    }
+
+    &:hover {
+      border-color: #667eea;
+    }
+
+    &.is-invalid {
+      border-color: #dc3545;
+      box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25);
+    }
+  }
+
+  // Password Section
+  .password-section {
+    //background: #f7faff;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+    border-radius: 15px;
+    padding: 10px;
+    // border: 1px solid #979b9f;
+
+    .section-title {
+      color: #2b50a1;
+      font-weight: 700;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      font-size: 1.2rem;
+    }
+  }
+
+
+
+  // Action Buttons
+  .action-buttons {
+    
+    .action-btn {
+      
+      background: linear-gradient(135deg, #dc3545 0%, #e83e8c 100%);
+      color: whitesmoke;
+      font-size:1em;
+      font-weight:700;
+      padding:5px 10px;
+
+
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+      }
+    }
+
+    .save-btn {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      // background: linear-gradient(135deg, #dc3545 0%, #e83e8c 100%);
+      color: 'whitesmoke';
+      font-size:1em;
+      font-weight:700;
+      padding:5px 10px;
+
+      &:hover {
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+      }
+    }
+  }
+
+  // Status Badge
+  .badge {
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+  }
+
+  // Form Validation
+  .invalid-feedback {
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-top: 5px;
+  }
+
+  // Responsive Design
+  @media (max-width: 768px) {
+    .page-title {
+      font-size: 1.5rem;
+    }
+
+    .page-subtitle {
+      font-size: 0.9rem;
+    }
+
+    .device-preview {
+      .preview-value {
+        font-size: 1rem;
+      }
+    }
+
+    .device-form-card {
+      .form-header {
+        .form-title {
+          font-size: 1.1rem;
+        }
+      }
+    }
+
+    .form-label-modern {
+      font-size: 0.9rem;
+    }
+
+    .form-control-modern {
+      font-size: 0.9rem;
+      padding: 10px 12px;
+    }
+
+    .password-section {
+      padding: 5px;
+
+      .section-title {
+        font-size: 1rem;
+      }
+    }
+
+    .action-buttons {
+      .action-btn {
+        padding: 10px;
+        font-size: 0.9rem;
+      }
+    }
+  }
+
+  @media (max-width: 576px) {
+    .pageTitleSpace {
+      flex-direction: column;
+      gap: 15px;
+      text-align: center;
+    }
+
+    .back-btn {
+      align-self: flex-start;
+    }
+
+    .device-preview {
+      align-self: stretch;
+    }
+  }
+
+  // Animation
+  @keyframes slideInUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  // Custom scrollbar
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 4px;
+
+    &:hover {
+      background: #a8a8a8;
+    }
+  }
+
+  .device-form-card label, .device-form-card .form-label, .device-form-card .form-label-modern {
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
+  .device-form-card input,
+  .device-form-card textarea,
+  .device-form-card .form-control {
+    width: 100%;
+    font-size: 1.1rem;
+    padding: 14px 16px;
+  }
+
+  .device-form-card input[name="deviceIdSuffix"] {
+    width: 120px !important;
+    display: inline-block;
+  }
+}

@@ -1,0 +1,63 @@
+:root {
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color-scheme: light dark;
+  color: #202124;
+  background-color: #2b50a1;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --headerHeight: 61px;
+  --headerWidth: 100%;
+
+  --appSiderbarWidth: 75px;
+  --appTheam: #2b50a1;
+  --appTextColor: #fff;
+  --appPageTitleColor: #202124;
+  --appTitleColor: #202124;
+  --appSubTitleColor: #5f6368;
+  --appPageHeaderHeight: 12%;
+  --appPageHeaderSpace: 20px;
+  --appOrderPending: #FFC107;
+  --appOrderDelivered: #5ead5e;
+}
+
+body,
+#root {
+  height: 100vh;
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif;
+  background: #2b50a1;
+}
+
+.pageTile {
+  font-size: 24px;
+  font-weight: bold;
+  color: var(--appPageTitleColor);
+  display: flex;
+  align-items: center;
+}
+
+.pageTitleSpace {
+  padding-bottom: var(--appPageHeaderSpace);
+  height: var(--appPageHeaderHeight);
+}
+
+button.btn-outline-primary {
+  --bs-btn-color: var(--appTheam);
+  --bs-btn-border-color: var(--appTheam);
+  --bs-btn-hover-color: var(--appTextColor);
+  --bs-btn-hover-bg: var(--appTheam);
+  --bs-btn-hover-border-color: var(--appTheam);
+  --bs-btn-focus-shadow-rgb: 13, 110, 253;
+  --bs-btn-active-color: var(--appTextColor);
+  --bs-btn-active-bg: var(--appTheam);
+  --bs-btn-active-border-color: var(--appTheam);
+  --bs-btn-active-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.125);
+  --bs-btn-disabled-color: var(--appTheam);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--appTheam);
+}

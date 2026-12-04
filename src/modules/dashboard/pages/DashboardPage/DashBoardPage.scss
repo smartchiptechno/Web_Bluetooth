@@ -1,0 +1,548 @@
+// Modern Dashboard Page Styles
+.dashboard-page {
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  font-family: 'Roboto', 'Segoe UI', 'Arial', 'sans-serif';
+
+  min-height: 100vh;
+  padding: 20px 0;
+
+  .dashboard-container {
+    max-width: 1400px;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+
+  }
+
+  // Dashboard Title Section
+  .pageTitleSpace {
+    padding: 20px 0;
+    margin: 20px 0 30px 0;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 15px;
+    backdrop-filter: blur(10px);
+  }
+
+  // Filters Card
+  .filters-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+
+    .filters-header {
+      .filters-title {
+        color: #2c3e50;
+        font-weight: 600;
+        margin: 0;
+        font-size: 1.1rem;
+      }
+    }
+
+    .filter-label {
+      font-weight: 600;
+      color: #2c3e50;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+
+    .filter-control {
+      border: 2px solid #e9ecef;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      transition: all 0.3s ease;
+      background: #ffffff;
+
+      &:focus {
+        border-color: #667eea;
+        box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+        outline: none;
+      }
+
+      &:hover {
+        border-color: #667eea;
+      }
+    }
+
+    .filter-badge {
+      font-weight: 600;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+    }
+  }
+
+  // Summary Cards
+  .summary-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    transition: all 0.3s ease;
+    height: 100%;
+    text-align: center;
+
+    &:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+    }
+
+    .summary-flex {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      width: 100%;
+    }
+    .summary-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      color: white;
+      margin-bottom: 0;
+      flex-shrink: 0;
+    }
+    .summary-content {
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+
+      .summary-value {
+        color: #2c3e50;
+        font-weight: 700;
+        margin-bottom: 5px;
+        font-size: clamp(1rem, 1.8rem, 1.8vw);
+        max-width: 100%;
+        display: block;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: unset;
+      }
+
+      .summary-label {
+        color: #6c757d;
+        font-size: 0.9rem;
+        margin: 0;
+        font-weight: 500;
+      }
+    }
+
+    &.total-quantity .summary-icon {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+    }
+
+    &.total-amount .summary-icon {
+      background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+    }
+
+    &.total-incentive .summary-icon {
+      background: linear-gradient(135deg, #ffc107 0%, #fd7e14 100%);
+    }
+
+    &.grand-total .summary-icon {
+      background: linear-gradient(135deg, #dc3545 0%, #e83e8c 100%);
+    }
+  }
+
+  // Milk Type Cards
+  .milk-type-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    transition: all 0.3s ease;
+    height: 100%;
+
+    &:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+    }
+
+    .milk-type-header {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 20px;
+
+      .milk-type-icon {
+        width: 50px;
+        height: 50px;
+        background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 1.2rem;
+      }
+
+      .milk-type-info {
+        flex: 1;
+
+        .milk-type-title {
+          color: #2c3e50;
+          font-weight: 700;
+          margin-bottom: 2px;
+          font-size: 1.3rem;
+        }
+
+        .milk-type-subtitle {
+          color: #6c757d;
+          font-size: 1.0rem;
+          margin: 0;
+        }
+      }
+
+      .milk-type-badge {
+        font-weight: 600;
+        padding: 8px 16px;
+        border-radius: 20px;
+        font-size: 0.8rem;
+      }
+    }
+
+    .metric-item {
+      text-align: center;
+      padding: 15px 10px;
+      background: #f8f9fa;
+      border-radius: 10px;
+      margin-bottom: 10px;
+
+      .metric-value {
+        color: #2c3e50;
+        font-weight: 700;
+        font-size: clamp(0.9rem, 1.2rem, 1.2vw);
+        margin-bottom: 5px;
+        max-width: 100%;
+        display: block;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: unset;
+      }
+
+      .metric-label {
+        color: #6c757d;
+        font-size: 0.8rem;
+        margin: 0;
+        font-weight: 500;
+      }
+    }
+
+    .milk-quality-metrics {
+      background: #f8f9fa;
+      border-radius: 10px;
+      padding: 15px;
+      
+
+      .quality-item {
+        display: flex;
+        // justify-content: space-between;
+        align-items: center;
+        padding: 8px 0;
+
+        .quality-label {
+          color: #6c757d;
+          font-size: 1rem;
+          font-weight: 500;
+          
+        }
+
+        .quality-value {
+          color: #2c3e50;
+          font-weight: 700;
+          font-size: 1rem;
+          
+        }
+      }
+    }
+
+    .milk-grand-total {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #2b50a1;
+      text-align: right;
+      border-top: 1px solid #e3e7ed;
+      padding-top: 10px;
+      margin-top: 10px;
+    }
+  }
+
+  // Chart Cards
+  .chart-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    transition: all 0.3s ease;
+    height: 100%;
+
+    &:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+    }
+
+    .chart-header {
+      background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+      border: none;
+      border-radius: 15px 15px 0 0;
+      padding: 20px 25px;
+
+      .chart-title {
+        color: #2c3e50;
+        font-weight: 700;
+        margin: 0;
+        font-size: 1.2rem;
+        display: flex;
+        align-items: center;
+      }
+    }
+
+    .card-body {
+      padding: 25px;
+    }
+  }
+
+  // Error and No Data Cards
+  .error-card,
+  .no-data-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+
+    .card-body {
+      padding: 40px;
+    }
+  }
+
+  // Responsive Design
+  @media (max-width: 768px) {
+    .filters-card {
+      .filters-header {
+        .filters-title {
+          font-size: 1rem;
+        }
+      }
+    }
+
+    .summary-card {
+      .summary-content {
+        .summary-value {
+          font-size: 1.5rem;
+        }
+      }
+    }
+
+    .milk-type-card {
+      .milk-type-header {
+        flex-direction: column;
+        text-align: center;
+        gap: 10px;
+
+        .milk-type-info {
+          .milk-type-title {
+            font-size: 1.1rem;
+          }
+        }
+      }
+
+      .metric-item {
+        .metric-value {
+          font-size: 1rem;
+        }
+      }
+    }
+
+    .chart-card {
+      .chart-header {
+        .chart-title {
+          font-size: 1rem;
+        }
+      }
+    }
+  }
+
+  // Animation for page load
+  .filters-card,
+  .summary-card,
+  .milk-type-card,
+  .chart-card {
+    animation: slideInUp 0.6s ease-out;
+  }
+
+  @keyframes slideInUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  // Stagger animation for cards
+  .summary-card:nth-child(2) {
+    animation-delay: 0.1s;
+  }
+
+  .summary-card:nth-child(3) {
+    animation-delay: 0.2s;
+  }
+
+  .summary-card:nth-child(4) {
+    animation-delay: 0.3s;
+  }
+
+  .milk-type-card:nth-child(2) {
+    animation-delay: 0.4s;
+  }
+
+  .chart-card:nth-child(2) {
+    animation-delay: 0.5s;
+  }
+
+  // Custom scrollbar
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 4px;
+
+    &:hover {
+      background: #a8a8a8;
+    }
+  }
+}
+
+// Legacy styles for backward compatibility
+.dashboard-summary-card {
+    transition: transform 0.2s ease-in-out;
+
+    &:hover {
+        transform: translateY(-4px);
+    }
+
+    .badge {
+        font-weight: 600;
+        font-size: 1rem;
+    }
+
+    h5 {
+        font-size: 1.6rem;
+    }
+
+    h6 {
+        font-size: 1.25rem;
+    }
+
+    .custom-badge {
+        background-color: var(--appTheam) !important;
+        color: var(--appTextColor) !important;
+    }
+}
+
+.dairy-summary-card {
+  border: 1.5px solid #2b50a1;
+  border-radius: 15px;
+  background: #f7faff;
+  box-shadow: 0 4px 18px rgba(43, 80, 161, 0.08);
+  .chart-header {
+    background: #eaf1fb;
+    border-radius: 15px 15px 0 0;
+    text-align: center;
+    .chart-title {
+      color: #2b50a1;
+      font-weight: 700;
+      font-size: 1.2rem;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  }
+  .card-body {
+    padding: 28px 18px 18px 18px;
+  }
+}
+.search-btn {
+  background: #2b50a1 !important;
+  color: #fff !important;
+  border: 1.5px solid #2b50a1 !important;
+  font-weight: 600;
+  font-size: 0.95rem; /* Reduced from 1.08rem */
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(43, 80, 161, 0.08);
+  transition: background 0.2s, box-shadow 0.2s;
+  padding: 6px 18px !important; /* Reduced padding for smaller button */
+  min-width: 80px; /* Reduced from 110px */
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.search-btn:hover, .search-btn:focus {
+  background: #1a3570 !important;
+  color: #fff !important;
+  border-color: #1a3570 !important;
+}
+.milk-distribution-legend {
+  margin-top: 18px;
+  display: flex;
+  justify-content: center;
+  gap: 32px;
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .legend-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 1px 4px rgba(43, 80, 161, 0.12);
+  }
+  .legend-label {
+    font-size: 1rem;
+    color: #2b50a1;
+    font-weight: 500;
+  }
+}
+// Pie chart label styles (recharts uses SVG, so style inline in JSX)
+.summary-icon.total-milk-icon {
+  background: #2b50a1 !important;
+}
+
+.milk-type-icon.milk-main-icon {
+  background: #2b50a1 !important;
+}
+
+.total-milk-label {
+  background: #2b50a1 !important;
+  color: #fff !important;
+  padding: 4px 12px;
+  border-radius: 8px;
+  display: inline-block;
+}

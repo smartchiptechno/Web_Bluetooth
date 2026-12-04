@@ -1,0 +1,660 @@
+// Modern Uploads Page Styles
+.uploads-page {
+  background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+  
+  min-height: 100vh;
+  padding: 20px 0;
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+  margin:0px;
+
+  .uploads-container {
+    max-width: 1400px;
+  }
+
+  // Header Card
+  .uploads-header-card {
+    border: none;
+    border-radius: 20px;
+    background: #f7faff;
+    box-shadow: 0 15px 35px rgba(43, 80, 161, 0.10);
+    overflow: hidden;
+
+    .uploads-header-icon {
+      width: 80px;
+      height: 80px;
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      color: whitesmoke;
+      font-size: 2rem;
+      box-shadow: 0 8px 25px rgba(43, 80, 161, 0.13);
+    }
+
+    .uploads-title {
+      color: #2b50a1;
+      font-weight: 700;
+      margin-bottom: 10px;
+      font-size: 2.2rem;
+    }
+
+    .uploads-subtitle {
+      color: #5f6368;
+      font-size: 1.1rem;
+      margin: 0;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+  }
+
+  .uploads-header-card {
+    background: #2b50a1 !important;
+    // color: #fff !important;
+  }
+
+  .uploads-header-card .uploads-title,
+  .uploads-header-card .uploads-subtitle {
+    // color: #fff !important;
+  }
+
+  // Category Cards
+  .upload-category-card {
+    border: none;
+    border-radius: 15px;
+    // background: rgba(255, 255, 255, 0.95);
+    background: #f7faff;
+
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+    overflow: hidden;
+
+    .category-header {
+      // background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+      background: #f7faff;
+
+      border: none;
+      padding: 25px;
+
+      .category-header-content {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+
+        .category-icon {
+          width: 60px;
+          height: 60px;
+          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          border-radius: 15px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-size: 1.5rem;
+          box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .category-info {
+          .category-title {
+            color: #2c3e50;
+            font-weight: 700;
+            margin-bottom: 5px;
+            font-size: 1.4rem;
+          }
+
+          .category-description {
+            color: #6c757d;
+            margin: 0;
+            font-size: 0.95rem;
+          }
+        }
+      }
+    }
+
+    .card-body {
+      padding: 30px;
+    }
+
+    // Device Selection Card for Dairy Users
+    .device-selection-card {
+      border: none;
+      border-radius: 12px;
+     // background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+     background: #f7faff;
+
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+      margin-bottom: 20px;
+
+      .device-selection-header {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        margin-bottom: 20px;
+
+        .device-selection-icon {
+          width: 45px;
+          height: 45px;
+          background: linear-gradient(135deg, #17a2b8 0%, #20c997 100%);
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-size: 1.2rem;
+          box-shadow: 0 3px 10px rgba(23, 162, 184, 0.3);
+        }
+
+        .device-selection-info {
+          flex: 1;
+
+          .device-selection-title {
+            color: #2c3e50;
+            font-weight: 600;
+            margin-bottom: 5px;
+            font-size: 1.1rem;
+          }
+
+          .device-selection-description {
+            color: #6c757d;
+            font-size: 0.9rem;
+            margin: 0;
+          }
+        }
+      }
+
+      .form-group {
+        margin-bottom: 0;
+
+        .form-label {
+          font-weight: 600;
+          color: #2c3e50;
+          margin-bottom: 8px;
+        }
+
+        .device-select {
+          border: 2px solid #e9ecef;
+          border-radius: 10px;
+          padding: 12px 15px;
+          font-size: 0.95rem;
+          background-color: white;
+          transition: all 0.3s ease;
+
+          &:focus {
+            border-color: #17a2b8;
+            box-shadow: 0 0 0 0.2rem rgba(23, 162, 184, 0.25);
+            outline: none;
+          }
+
+          &:hover {
+            border-color: #17a2b8;
+          }
+        }
+      }
+    }
+  }
+
+  .category-icon {
+    width: 25px;
+    height: 25px;
+    margin-right: 10px;
+    // padding:0px;
+    // align-items: center;
+    justify-content: center;
+    color: white;
+    // font-size: 1.0 rem;
+    //box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+  }
+
+  .upload-category-card {
+    // background: #ffffff !important;
+    background: #f7faff;
+
+    .category-header {
+      background: #2b50a1 !important;
+      color: #fff !important;
+      
+      .category-header-content {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+
+        
+
+        .category-info {
+          .category-title, .category-description {
+            color: #fff !important;
+          }
+        }
+      }
+    }
+  }
+
+  // Guidelines Card
+  .upload-guidelines-card {
+    border: none;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+
+    .guidelines-header {
+      background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+      color: white;
+      border: none;
+      padding: 20px 25px;
+      font-weight: 600;
+      font-size: 1.1rem;
+    }
+
+    .card-body {
+      padding: 30px;
+
+      .guideline-item {
+        text-align: center;
+        padding: 20px;
+
+        .guideline-icon {
+          width: 60px;
+          height: 60px;
+          background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 0 auto 15px;
+          color: white;
+          font-size: 1.5rem;
+        }
+
+        h6 {
+          color: #2c3e50;
+          font-weight: 600;
+          margin-bottom: 10px;
+        }
+
+        p {
+          color: #6c757d;
+          font-size: 0.9rem;
+          line-height: 1.5;
+          margin: 0;
+        }
+      }
+    }
+  }
+
+  .upload-guidelines-card .guidelines-header {
+    background: #2b50a1 !important;
+    color: #fff !important;
+  }
+
+  // File Upload Card Styles
+  .file-upload-card {
+    border: 2px solid #2b50a1 !important;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+    font-family: "'Roboto', 'Segoe UI', 'Arial', sans-serif";
+  
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    transition: all 0.3s ease;
+    margin: 24px auto;
+    max-width: 500px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    
+    // Center the card in its parent
+    position: relative;
+
+    &:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.15);
+    }
+
+    &.drag-active {
+      border: 2px dashed #667eea;
+      background: rgba(102, 126, 234, 0.05);
+    }
+
+    .card-body {
+      padding: 2rem 2rem 1.5rem 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .upload-card-title {
+    
+      font-weight: 700;;
+      font-size: 1.2rem;
+    
+      color: whitesmoke;
+
+    }
+
+    .upload-card-description {
+      // color: #6c757d;
+      font-size: 1.0rem;
+      margin: 0;
+      color: whitesmoke;
+    }
+
+    .upload-card-header {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      background: linear-gradient(to right, #2b50a1, #4a74d3);
+      margin-bottom: 1.2rem;
+      color: whitesmoke;
+      
+
+
+      .upload-card-icon {
+        width: 36px;
+        height: 36px;
+        // background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        // border-radius: 12px;
+         display: flex;
+         align-items: center;
+         justify-content: center;
+        color: whitesmoke;
+        font-size: 1.5rem;
+        
+      }
+
+      .upload-card-info {
+        flex: 1;
+      
+      }
+    }
+
+    .file-upload-area {
+      border: 2px dashed #2b50a1;
+      border-radius: 12px;
+      padding: 30px;
+      text-align: center;
+      transition: all 0.3s ease;
+      cursor: pointer;
+      margin-bottom: 20px;
+      background: #fafbfc;
+
+      &:hover {
+        border-color: #667eea;
+        background: rgba(102, 126, 234, 0.05);
+      }
+
+      &.drag-active {
+        border-color: #667eea;
+        background: rgba(102, 126, 234, 0.1);
+        transform: scale(1.02);
+      }
+
+      .file-upload-content {
+        position: relative;
+
+        .file-upload-icon {
+          font-size: 3rem;
+          color: #2b50a1;
+          margin-bottom: 15px;
+        }
+
+        .file-upload-title {
+          color: #2c3e50;
+          font-weight: 600;
+          margin-bottom: 5px;
+        }
+
+        .file-upload-subtitle {
+          color: #6c757d;
+          font-size: 0.9rem;
+          margin: 0;
+        }
+
+        .file-input {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          opacity: 0;
+          cursor: pointer;
+        }
+      }
+    }
+
+    .selected-file-display {
+      background: #f8f9fa;
+      border-radius: 10px;
+      padding: 15px;
+      margin-bottom: 20px;
+
+      .file-info {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+
+        .file-icon {
+          width: 40px;
+          height: 40px;
+          background: #2b50a1;
+          border-radius: 8px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: white;
+          font-size: 1rem;
+        }
+
+        .file-details {
+          flex: 1;
+
+          .file-name {
+            font-weight: 600;
+            color: #2b50a1;
+            margin-bottom: 2px;
+            font-size: 0.9rem;
+          }
+
+          .file-size {
+            color: #2b50a1;
+            font-size: 0.8rem;
+          }
+        }
+
+        .file-status {
+          font-size: 1.2rem;
+        }
+      }
+    }
+
+    .date-selection-section {
+      margin-bottom: 20px;
+
+      .date-label {
+        font-weight: 600;
+        color: #2b50a1;
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+      }
+
+      .date-input {
+        border: 2px solid #2b50a1;
+        border-radius: 10px;
+        padding: 12px 15px;
+        font-size: 0.95rem;
+        transition: all 0.3s ease;
+        width: 100%;
+
+        &:focus {
+          border-color: #2b50a1;
+          box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+          outline: none;
+        }
+      }
+    }
+
+    .upload-button-section {
+      .upload-button {
+        width: 100%;
+        border-radius: 12px;
+        padding: 15px;
+        font-weight: 600;
+        font-size: 1rem;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        transition: all 0.3s ease;
+        background: #2b50a1;
+        color: whitesmoke;
+        border: none;
+        margin-top: 10px;
+
+        &:hover:not(:disabled) {
+          transform: translateY(-2px);
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+          background: #2b50a1;
+        }
+
+        &:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+      }
+    }
+  }
+
+  // Responsive Design
+  @media (max-width: 768px) {
+    .uploads-header-card {
+      .uploads-title {
+        font-size: 1.8rem;
+      }
+
+      .uploads-subtitle {
+        font-size: 1rem;
+      }
+    }
+
+    .upload-category-card {
+      .category-header {
+        .category-header-content {
+          flex-direction: column;
+          text-align: center;
+          gap: 15px;
+
+          .category-info {
+            .category-title {
+              font-size: 1.2rem;
+            }
+          }
+        }
+      }
+
+      .device-selection-card {
+        .device-selection-header {
+          flex-direction: column;
+          text-align: center;
+          gap: 10px;
+
+          .device-selection-info {
+            .device-selection-title {
+              font-size: 1rem;
+            }
+          }
+        }
+      }
+    }
+
+    .file-upload-card {
+      .file-upload-area {
+        // padding: 20px;
+
+        .file-upload-content {
+          .file-upload-icon {
+            font-size: 2.5rem;
+          }
+        }
+      }
+
+      .selected-file-display {
+        .file-info {
+          flex-direction: column;
+          text-align: center;
+          gap: 10px;
+        }
+      }
+    }
+  }
+
+  // Animation for page load
+  .uploads-header-card,
+  .upload-category-card,
+  .upload-guidelines-card {
+    animation: slideInUp 0.6s ease-out;
+  }
+
+  @keyframes slideInUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  // Stagger animation for cards
+  .upload-category-card:nth-child(2) {
+    animation-delay: 0.1s;
+  }
+
+  .upload-category-card:nth-child(3) {
+    animation-delay: 0.2s;
+  }
+
+  .upload-guidelines-card {
+    animation-delay: 0.3s;
+  }
+}
+
+// Center the upload card column in the parent row
+.uploads-page .file-upload-card,
+.uploads-page .settings-content .file-upload-card {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.uploads-page .category-icon,
+.uploads-page .uploads-header-icon,
+.uploads-page .guideline-icon,
+.uploads-page .upload-card-icon,
+.uploads-page .file-icon {
+  background: #2b50a1 !important;
+  color: #fff !important;
+}
+
+.upload-guidelines-card {
+  border: 2px solid #2b50a1 !important;
+}
+
+.upload-category-card {
+  border: 2px solid #2b50a1 !important;
+}
+
+.upload-page-card {
+  border: 2px solid #2b50a1 !important;
+}
+
+// .settings-sidebar {
+//   border-right: 2px solid #2b50a1 !important;
+// }
+
+.upload-category-card .category-header {
+  background: #2b50a1 !important;
+  color: #fff !important;
+}
+.upload-category-card .category-header .category-title,
+.upload-category-card .category-header .category-description {
+  color: #fff !important;
+}

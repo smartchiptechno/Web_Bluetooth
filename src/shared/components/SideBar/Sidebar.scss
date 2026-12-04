@@ -1,0 +1,84 @@
+.appSidebar {
+    background: #2b50a1 !important;
+    font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.appSidebar {
+    position: relative;
+}
+
+.module {
+    // margin-bottom: 0;
+    // display: flex;
+    // align-items: baseline;
+    // padding: 12px 11px;
+    // cursor: pointer;
+    // color: var(--appTheam);
+    margin-bottom: 6px;
+    display: flex;
+    /* align-items: baseline; */
+    padding: 15px 11px;
+    cursor: pointer;
+    color: var(--appTheam);
+    justify-content: center;
+    text-align: center;
+    vertical-align: middle;
+    border-radius: 11px;
+
+    &-appIcon {
+        // margin-right: 9px;
+        font-size: 20px;
+        color: var(--appTheam);
+    }
+
+    &:hover,
+    &-active {
+        background: var(--appTheam);
+        color: var(--appTextColor);
+
+    }
+}
+
+.module-appIcon {
+    background: #fff !important;
+    border-radius: 50%;
+    padding: 8px;
+    color: #2b50a1 !important;
+    font-size: 20px;
+    transition: background 0.2s, color 0.2s;
+}
+
+.module:hover .module-appIcon,
+.module-active .module-appIcon {
+    background: #2b50a1 !important;
+    color: #fff !important;
+}
+
+.appVersion {
+    position: absolute;
+    bottom: 24px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    color: #fff !important;
+    font-size: 1.0rem;
+    font-weight: 700;
+    font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+    letter-spacing: 1px;
+}
+
+.sidebar-profile-section {
+  background: #f0f0f0;
+  border-radius: 8px;
+  transition: background 0.2s, color 0.2s;
+}
+.sidebar-profile-section:hover {
+  background: var(--appTheam);
+  color: var(--appTextColor);
+}
+.sidebar-profile-section:hover .module-appIcon {
+  color: #fff;
+}

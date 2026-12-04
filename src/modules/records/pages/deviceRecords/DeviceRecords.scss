@@ -1,0 +1,179 @@
+.text-center {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.full-page-spinner {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 100vw;
+    background: rgba(255, 255, 255, 0.7);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.spinner-box {
+    text-align: center;
+}
+
+.device-records-page {
+  background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+  min-height: 100vh;
+  padding: 20px 0;
+  .records-container {
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  .records-card, .filters-card, .totals-card {
+    border: 1.5px solid #2b50a1;
+    border-radius: 15px;
+    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    //background: #f7faff;
+    background: linear-gradient(135deg, #f7faff 0%, #e3f0fd 100%);
+
+    margin-bottom: 2rem;
+  }
+  .filters-card {
+    padding: 25px;
+  }
+  .records-card {
+    padding: 25px;
+  }
+  .totals-card {
+    padding: 18px 25px;
+    font-weight: 600;
+    color: #2b50a1;
+    background: linear-gradient(90deg, #e3f0fd 0%, #f7faff 100%);
+    border-left: 5px solid #2b50a1;
+  }
+  .form-label-modern {
+    font-weight: 600;
+    color: #2b50a1;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    font-size: 0.95rem;
+  }
+  .form-select-modern, .form-control-modern {
+    border-radius: 10px;
+    font-size: 0.95rem;
+    border: 1.5px solid #eaf1fb;
+    padding: 4px 8px !important;
+    transition: border-color 0.2s;
+    appearance: auto;
+    -webkit-appearance: auto;
+    -moz-appearance: auto;
+    &:focus {
+      border-color: #2b50a1;
+      box-shadow: 0 0 0 0.2rem rgba(43, 80, 161, 0.10);
+      outline: none;
+    }
+  }
+
+  .search-btn, .export-btn {
+    background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%) !important;
+    color: whitesmoke !important;
+    border: none !important;
+    font-weight: 600;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(43, 80, 161, 0.08);
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .search-btn:hover, .export-btn:hover {
+    background: #1a3570 !important;
+    color: whitesmoke !important;
+  }
+}
+
+.records-header-bar {
+  background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+  color: whitesmoke;
+  border-radius: 18px;
+  // padding: 5px 5px;
+  font-weight: 700;
+  font-size: 1.2rem;
+  width: 100%;
+}
+
+.records-header-bar .header-row {
+  width: 100%;
+}
+
+.header-left,
+.header-right,
+.header-center {
+  color: whitesmoke;
+  font-weight: inherit;
+  font-size: inherit;
+}
+
+.records-header-bar, .records-header-bar span, .records-header-bar .header-left, .records-header-bar .header-right, .records-header-bar .header-center {
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+}
+
+.records-table,
+.records-table th,
+.records-table td {
+  border: none !important;
+}
+
+.totals-card .records-table,
+.totals-card .records-table th,
+.totals-card .records-table td {
+  border: none !important;
+  font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+}
+
+.records-header-section {
+  background: #2b50a1 !important;
+  color: #fff !important;
+  border-radius: 12px 12px 0 0;
+}
+
+.records-header-section .fw-semibold,
+.records-header-section .flex-grow-1 {
+  color: #fff !important;
+}
+
+
+@media (max-width: 768px) {
+  .records-header-bar {
+    padding: 10px 0;
+  }
+  .records-header-bar .header-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 0;
+  }
+  .records-header-bar .header-center {
+    display: block;
+    width: 100%;
+    text-align: center;
+    margin-top: 4px;
+    margin-bottom: 0;
+  }
+  .records-header-bar .header-left,
+  .records-header-bar .header-right {
+    font-size: 0.75rem;
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+  .records-header-section {
+    flex-direction: column !important;
+    text-align: center;
+    gap: 8px;
+    padding: 10px 0 !important;
+  }
+  .records-header-section .fw-semibold,
+  .records-header-section .flex-grow-1 {
+    width: 100%;
+    text-align: center !important;
+    margin-bottom: 0;
+  }
+}
