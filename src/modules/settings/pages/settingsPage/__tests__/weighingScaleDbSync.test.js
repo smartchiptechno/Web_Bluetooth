@@ -641,6 +641,7 @@ describe("Weighing scale settings DB persistence", () => {
     const connectBtns = await screen.findAllByRole("button", {
       name: /^Connect HC-05$/i,
     });
+    expect(connectBtns).toHaveLength(1);
     fireEvent.click(connectBtns[0]);
 
     await waitFor(() =>
@@ -1230,5 +1231,57 @@ describe("Weighing scale settings DB persistence", () => {
     expect(mockPdfSave).toHaveBeenCalledWith(
       expect.stringMatching(/^Shift_Records_0010001_.*\.pdf$/)
     );
+  });
+
+  test("CollectionPage quantity label reflects serverSettings weightMode regardless of scale connection", async () => {
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "C" }],
+      fatCowTable: [{ FAT: 4.2, RATE: 35 }],
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        useCowSnf: "N",
+        weightMode: "1",
+      },
+    };
+    mockShiftRecords = [
+      {
+        _id: "rec-qty-label-1",
+        CODE: 1,
+        MILKTYPE: "C",
+        FAT: 4.2,
+        SNF: 8.5,
+        CLR: 28,
+        QTY: 10.5,
+        RATE: 35,
+        INCENTIVEAMOUNT: 5,
+        RECORDTYPE: "A",
+        ANALYZERMODE: "MANUAL",
+        WEIGHTMODE: "MANUAL",
+      },
+    ];
+
+    const { unmount } = render(<CollectionPage />);
+    const editButtons = await screen.findAllByRole("button", { name: /^Edit$/i });
+    fireEvent.click(editButtons[0]);
+
+    expect(await screen.findByText("QTY (AUTO)")).toBeInTheDocument();
+    unmount();
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        weightMode: "0",
+      },
+    };
+
+    render(<CollectionPage />);
+    const manualEditButtons = await screen.findAllByRole("button", {
+      name: /^Edit$/i,
+    });
+    fireEvent.click(manualEditButtons[0]);
+
+    expect(await screen.findByText("QTY (MANUAL)")).toBeInTheDocument();
   });
 });

@@ -192,8 +192,10 @@
 
        
 
+        .tab-header,
+        .tab-header1,
         .tab-header2 {
-          // margin-bottom: 30px;
+          margin-bottom: 0.75rem;
           // padding-bottom: 20px;
           // border-bottom: 2px solid #eaf1fb;
 
@@ -672,21 +674,93 @@
 
 .settings-page .scale-serial-settings-card {
   border: 1.5px solid #2b50a1;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(43, 80, 161, 0.1);
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  box-shadow: 0 4px 15px rgba(43, 80, 161, 0.1);
 }
 
 .settings-page .scale-serial-settings-card > .card-header {
-  background: #edf3ff;
-  color: #2b50a1;
-  font-weight: 700;
+  background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+  color: #ffffff;
+  border-bottom: none;
+  font-weight: 600;
+}
+
+.settings-page .scale-serial-settings-card > .card-body {
+  background: transparent;
+
+  .form-label {
+    color: #2b50a1;
+    font-weight: 600;
+  }
+
+  .form-control,
+  .form-select {
+    background-color: #ffffff;
+    border: 1.5px solid #c3cfe2;
+    color: #1e293b;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+
+    &:hover:not(:disabled) {
+      border-color: #4f8fe8;
+    }
+
+    &:focus {
+      border-color: #2b50a1;
+      box-shadow: 0 0 0 0.2rem rgba(43, 80, 161, 0.15);
+    }
+  }
+
+  .form-check-input {
+    border-color: #2b50a1;
+
+    &:checked {
+      background-color: #2b50a1;
+      border-color: #2b50a1;
+    }
+
+    &:not(:checked) {
+      background-color: #ffffff;
+      background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%232b50a1'/%3e%3c/svg%3e");
+      border: 1px solid #2b50a1;
+    }
+
+    &:focus {
+      box-shadow: 0 0 0 0.2rem rgba(43, 80, 161, 0.15);
+    }
+  }
+
+  .form-check-label {
+    color: #2b50a1;
+    font-weight: 500;
+  }
+
+  .btn-outline-primary {
+    color: #2b50a1;
+    border-color: #2b50a1;
+    background-color: #ffffff;
+    font-weight: 600;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+      border-color: #2b50a1;
+      color: #ffffff;
+    }
+
+    &:disabled {
+      color: #5f6368;
+      border-color: #aebfe0;
+      background-color: #f7faff;
+    }
+  }
 }
 
 .settings-page .scale-serial-settings-note {
   display: block;
-  margin-top: 0.85rem;
-  color: #5f6368;
+  margin-top: 0;
+  color: #475569;
 }
 
 .settings-page .milk-analysis-options-card > .card-body {

@@ -758,7 +758,7 @@ const SettingsPage = () => {
                           className="settings-nav-link"
                         >
                           <FaWeightHanging className="me-2" />
-                          Weighing Scale
+                          Weighing Scale Bluetooth
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
@@ -767,7 +767,7 @@ const SettingsPage = () => {
                           className="settings-nav-link"
                         >
                           <FaChartLine className="me-2" />
-                          Milk Analyzer
+                          Milk Analyzer Bluetooth
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
@@ -1093,7 +1093,7 @@ const SettingsPage = () => {
                         <div className="tab-header">
                           <h5 style={{ margin: "0px" }}>
                             <FaWeightHanging className="me-2" />
-                            Weighing Scale Settings
+                            Weighing Scale Bluetooth Settings
                           </h5>
                           <p style={{ marginLeft: "28px" }}>
                             Configure the serial connection for your weighing
@@ -1372,7 +1372,7 @@ const SettingsPage = () => {
                         <div className="tab-header">
                           <h5 style={{ margin: "0px" }}>
                             <FaChartLine className="me-2" />
-                            Milk Analyzer Serial Settings
+                            Milk Analyzer Bluetooth Settings
                           </h5>
                           <p style={{ marginLeft: "28px" }}>
                             Configure the serial connection for your milk

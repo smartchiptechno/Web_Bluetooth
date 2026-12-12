@@ -307,7 +307,8 @@ export default function MilkEntryPage() {
     (item) =>
       (dbPrinterDeviceId && item.id === dbPrinterDeviceId) ||
       (dbSelectedPrinter &&
-        (item.name === dbSelectedPrinter || item.rawName === dbSelectedPrinter)),
+        (item.name === dbSelectedPrinter ||
+          item.rawName === dbSelectedPrinter)),
   );
   const savedPrinterTarget =
     dbSelectedPrinter || dbPrinterDeviceId
@@ -380,7 +381,10 @@ export default function MilkEntryPage() {
           }
 
           setPrinterMatchStatus("compatible");
-          if (!shouldPrinterAutoConnect || getBluetoothPrinterState().connected) {
+          if (
+            !shouldPrinterAutoConnect ||
+            getBluetoothPrinterState().connected
+          ) {
             return;
           }
 
@@ -550,8 +554,7 @@ export default function MilkEntryPage() {
   canEnterQuantityRef.current = isSnfReadyForQuantity;
   const isScaleAutoModeRef = useRef(isScaleAutoMode);
   isScaleAutoModeRef.current = isScaleAutoMode;
-  const quantityModeLabel =
-    isScaleAutoMode && isScaleConnected ? "AUTO" : "MANUAL";
+  const quantityModeLabel = isScaleAutoMode ? "AUTO" : "MANUAL";
 
   useEffect(() => {
     if (
@@ -1235,7 +1238,10 @@ export default function MilkEntryPage() {
     }
   };
 
-  const handleConnectPrinter = async (savedDevice = null, forcePicker = false) => {
+  const handleConnectPrinter = async (
+    savedDevice = null,
+    forcePicker = false,
+  ) => {
     const activePrinterState = getBluetoothPrinterState();
     if (!savedDevice && !forcePicker && activePrinterState.connected) {
       setPrinterState(activePrinterState);
@@ -1669,7 +1675,7 @@ export default function MilkEntryPage() {
                         null,
                         Boolean(
                           savedPrinterLabel &&
-                            printerMatchStatus === "not_paired",
+                          printerMatchStatus === "not_paired",
                         ),
                       )
                     }
@@ -1782,14 +1788,6 @@ export default function MilkEntryPage() {
               </small>
             ) : (
               <div className="d-inline-flex flex-wrap align-items-center gap-2 border rounded px-2 py-1 bg-white">
-                <span
-                  className={`badge ${
-                    isScaleConnected ? "bg-success" : "bg-secondary"
-                  }`}
-                >
-                  {dbSelectedScale || "—"}
-                  {isScaleConnected ? " (Connected)" : ""}
-                </span>
                 <div className="collection-scale-spec-list">
                   <span className="collection-spec-chip">
                     Scale: <strong>{dbSelectedScale || "—"}</strong>
@@ -1914,18 +1912,7 @@ export default function MilkEntryPage() {
                           Go to Scale Settings
                         </Button>
                       </>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline-success"
-                        className="py-0 px-2"
-                        disabled={isScaleBusy}
-                        onClick={handleReconnectSavedScale}
-                      >
-                        Connect {dbSelectedScale || "Scale"}
-                      </Button>
-                    )}
+                    ) : null}
                   </>
                 )}
               </div>
@@ -2256,8 +2243,8 @@ export default function MilkEntryPage() {
                             </InputGroup>
                             {isScaleAutoMode && !isScaleConnected && (
                               <Form.Text className="text-danger">
-                                Please connect the weighing scale to enter
-                                quantity.
+                                Please connect the weighing scale to read the
+                                quantity automatically.
                               </Form.Text>
                             )}
                           </Form.Group>
@@ -2519,128 +2506,129 @@ export default function MilkEntryPage() {
                       const fatMode = formatRecordMode(record.ANALYZERMODE);
                       const qtyMode = formatRecordMode(record.WEIGHTMODE);
                       return (
-                      <tr
-                        key={record._id}
-                        className={
-                          record.RECORDTYPE === "E" ? "table-danger" : ""
-                        }
-                      >
-                        <td>{index + 1}</td>
-                        <td className="fw-semibold">{record.CODE}</td>
-                        <td>
-                          <span
-                            className={`collection-milk-pill ${
-                              normalizeMilkType(record.MILKTYPE) === "B"
-                                ? "buf"
-                                : ""
-                            }`}
-                          >
-                            {record.MILKTYPE}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="collection-metric-cell">
-                            <span>{record.FAT.toFixed(1)}</span>
+                        <tr
+                          key={record._id}
+                          className={
+                            record.RECORDTYPE === "E" ? "table-danger" : ""
+                          }
+                        >
+                          <td>{index + 1}</td>
+                          <td className="fw-semibold">{record.CODE}</td>
+                          <td>
                             <span
-                              className={`collection-mode-pill ${
-                                fatMode === "AUTO"
-                                  ? "auto"
-                                  : fatMode === "MANUAL"
-                                    ? "manual"
-                                    : ""
+                              className={`collection-milk-pill ${
+                                normalizeMilkType(record.MILKTYPE) === "B"
+                                  ? "buf"
+                                  : ""
                               }`}
-                              title={`FAT Mode: ${fatMode}`}
-                              aria-label={`FAT Mode: ${fatMode}`}
                             >
-                              {fatMode}
+                              {record.MILKTYPE}
                             </span>
-                          </div>
-                        </td>
-                        <td>{record.SNF.toFixed(1)}</td>
-                        <td>{record.CLR}</td>
-                        <td>
-                          <div className="collection-metric-cell">
-                            <span>{record.QTY.toFixed(2)}</span>
-                            <span
-                              className={`collection-mode-pill ${
-                                qtyMode === "AUTO"
-                                  ? "auto"
-                                  : qtyMode === "MANUAL"
-                                    ? "manual"
-                                    : ""
-                              }`}
-                              title={`Qty Mode: ${qtyMode}`}
-                              aria-label={`Qty Mode: ${qtyMode}`}
-                            >
-                              {qtyMode}
-                            </span>
-                          </div>
-                        </td>
-                        <td>{record.RATE.toFixed(2)}</td>
-                        <td>{(record.QTY * record.RATE).toFixed(2)}</td>
-                        <td>{record.INCENTIVEAMOUNT.toFixed(2)}</td>
-                        <td className="collection-amount-strong">
-                          {(
-                            record.QTY * record.RATE +
-                            record.INCENTIVEAMOUNT
-                          ).toFixed(2)}
-                        </td>
-                        <td className="collection-actions-cell">
-                          {printerName && (
+                          </td>
+                          <td>
+                            <div className="collection-metric-cell">
+                              <span>{record.FAT.toFixed(1)}</span>
+                              <span
+                                className={`collection-mode-pill ${
+                                  fatMode === "AUTO"
+                                    ? "auto"
+                                    : fatMode === "MANUAL"
+                                      ? "manual"
+                                      : ""
+                                }`}
+                                title={`FAT Mode: ${fatMode}`}
+                                aria-label={`FAT Mode: ${fatMode}`}
+                              >
+                                {fatMode}
+                              </span>
+                            </div>
+                          </td>
+                          <td>{record.SNF.toFixed(1)}</td>
+                          <td>{record.CLR}</td>
+                          <td>
+                            <div className="collection-metric-cell">
+                              <span>{record.QTY.toFixed(2)}</span>
+                              <span
+                                className={`collection-mode-pill ${
+                                  qtyMode === "AUTO"
+                                    ? "auto"
+                                    : qtyMode === "MANUAL"
+                                      ? "manual"
+                                      : ""
+                                }`}
+                                title={`Qty Mode: ${qtyMode}`}
+                                aria-label={`Qty Mode: ${qtyMode}`}
+                              >
+                                {qtyMode}
+                              </span>
+                            </div>
+                          </td>
+                          <td>{record.RATE.toFixed(2)}</td>
+                          <td>{(record.QTY * record.RATE).toFixed(2)}</td>
+                          <td>{record.INCENTIVEAMOUNT.toFixed(2)}</td>
+                          <td className="collection-amount-strong">
+                            {(
+                              record.QTY * record.RATE +
+                              record.INCENTIVEAMOUNT
+                            ).toFixed(2)}
+                          </td>
+                          <td className="collection-actions-cell">
+                            {printerName && (
+                              <button
+                                type="button"
+                                disabled={isPrinterBusy || isEditRecord}
+                                className="btn btn-sm btn-success"
+                                onClick={() =>
+                                  printReceipt({
+                                    dairyName:
+                                      userInfo?.dairyName || "SMARTMILK",
+                                    receiptNo: record._id,
+                                    receiptSerialNo: index + 1,
+                                    deviceCode,
+                                    memberCode: record.CODE,
+                                    memberName:
+                                      members.find(
+                                        (member) =>
+                                          Number(member.CODE) ===
+                                          Number(record.CODE),
+                                      )?.MEMBERNAME || "",
+                                    milkType: record.MILKTYPE,
+                                    analyzerMode: record.ANALYZERMODE,
+                                    weightMode: record.WEIGHTMODE,
+                                    date: record.SAMPLEDATE || sampleDate,
+                                    time: record.SAMPLETIME || "",
+                                    shift: record.SHIFT || sampleShift,
+                                    fat: record.FAT,
+                                    snf: record.SNF,
+                                    qty: record.QTY,
+                                    rate: record.RATE,
+                                    incentive: record.INCENTIVEAMOUNT,
+                                    totalAmount:
+                                      record.QTY * record.RATE +
+                                      record.INCENTIVEAMOUNT,
+                                    isEdited: record.RECORDTYPE === "E",
+                                    isDuplicateReceipt: true,
+                                  })
+                                }
+                              >
+                                Print
+                              </button>
+                            )}
                             <button
-                              type="button"
-                              disabled={isPrinterBusy || isEditRecord}
-                              className="btn btn-sm btn-success"
-                              onClick={() =>
-                                printReceipt({
-                                  dairyName: userInfo?.dairyName || "SMARTMILK",
-                                  receiptNo: record._id,
-                                  receiptSerialNo: index + 1,
-                                  deviceCode,
-                                  memberCode: record.CODE,
-                                  memberName:
-                                    members.find(
-                                      (member) =>
-                                        Number(member.CODE) ===
-                                        Number(record.CODE),
-                                    )?.MEMBERNAME || "",
-                                  milkType: record.MILKTYPE,
-                                  analyzerMode: record.ANALYZERMODE,
-                                  weightMode: record.WEIGHTMODE,
-                                  date: record.SAMPLEDATE || sampleDate,
-                                  time: record.SAMPLETIME || "",
-                                  shift: record.SHIFT || sampleShift,
-                                  fat: record.FAT,
-                                  snf: record.SNF,
-                                  qty: record.QTY,
-                                  rate: record.RATE,
-                                  incentive: record.INCENTIVEAMOUNT,
-                                  totalAmount:
-                                    record.QTY * record.RATE +
-                                    record.INCENTIVEAMOUNT,
-                                  isEdited: record.RECORDTYPE === "E",
-                                  isDuplicateReceipt: true,
-                                })
-                              }
+                              onClick={() => handleEdit(record)}
+                              disabled={isEditRecord}
+                              className="btn btn-sm btn-primary"
                             >
-                              Print
+                              Edit
                             </button>
-                          )}
-                          <button
-                            onClick={() => handleEdit(record)}
-                            disabled={isEditRecord}
-                            className="btn btn-sm btn-primary"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            disabled={isEditRecord}
-                            className="btn btn-sm btn-danger"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
+                            <button
+                              disabled={isEditRecord}
+                              className="btn btn-sm btn-danger"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
