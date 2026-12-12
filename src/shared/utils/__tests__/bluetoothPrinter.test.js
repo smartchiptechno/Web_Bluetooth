@@ -5,11 +5,15 @@ import {
   setItemToLocalStorage,
 } from "../localStorage";
 import {
+  BLUETOOTH_PRINTER_FILTERS,
+  BLUETOOTH_SPP_PRINTER_UUID,
   autoConnectBluetoothPrinter,
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
   getBluetoothPrinterState,
+  getSavedPrinterCompatibility,
   getStoredBluetoothDevices,
+  isBluetoothPrinterSupported,
   printMilkReceipt,
   removeStoredBluetoothDevice,
   setBluetoothDeviceAutoConnect,
@@ -168,9 +172,15 @@ describe("Bluetooth device storage and auto-connect", () => {
     await connectBluetoothPrinter();
 
     expect(navigator.bluetooth.requestDevice).toHaveBeenNthCalledWith(1, {
-      acceptAllDevices: true,
-      optionalServices: [0xffe0, 0xfff0, 0x18f0],
+      filters: BLUETOOTH_PRINTER_FILTERS,
+      optionalServices: expect.arrayContaining([0xffe0, 0xfff0, 0x18f0]),
     });
+    expect(BLUETOOTH_PRINTER_FILTERS).not.toContainEqual({
+      namePrefix: "Amigos",
+    });
+    expect(
+      navigator.bluetooth.requestDevice.mock.calls[0][0].acceptAllDevices,
+    ).toBeUndefined();
 
     const stored = getStoredBluetoothDevices();
     expect(stored).toHaveLength(2);
@@ -314,7 +324,7 @@ describe("Bluetooth device storage and auto-connect", () => {
     expect(name).toBe("SavedPrinter");
     expect(navigator.bluetooth.requestDevice).toHaveBeenCalledWith({
       filters: [{ name: "SavedPrinter" }],
-      optionalServices: [0xffe0, 0xfff0, 0x18f0],
+      optionalServices: expect.arrayContaining([0xffe0, 0xfff0, 0x18f0]),
     });
   });
 
@@ -514,5 +524,53 @@ describe("Bluetooth device storage and auto-connect", () => {
     expect(printedText).toContain("SNF (Manual) (%)");
     expect(printedText).toContain("Qty (Manual) (L)");
     expect(printedText).toContain("Qty ( Auto ) (L)");
+  });
+
+  test("ignores serial Bluetooth ports like HC-05 when checking or pairing Bluetooth printers", async () => {
+    const hc05SerialPort = {
+      open: jest.fn(),
+      close: jest.fn(),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_PRINTER_UUID,
+      })),
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(hc05SerialPort),
+      getPorts: jest.fn().mockResolvedValue([hc05SerialPort]),
+    };
+
+    expect(isBluetoothPrinterSupported()).toBe(false);
+
+    await expect(
+      getSavedPrinterCompatibility({
+        name: "Amigos 2-inch",
+        transport: "spp",
+        serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
+      }),
+    ).resolves.toEqual({
+      compatible: false,
+      reason: "not_paired",
+    });
+
+    await expect(
+      autoConnectBluetoothPrinter({
+        selectedPrinter: "HC-05",
+        transport: "spp",
+        serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
+      }),
+    ).resolves.toBeNull();
+
+    await expect(
+      connectBluetoothPrinter({
+        transport: "spp",
+        serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
+      }),
+    ).rejects.toThrow(/Bluetooth printing is not supported/i);
+
+    expect(navigator.serial.requestPort).not.toHaveBeenCalled();
+    expect(navigator.serial.getPorts).not.toHaveBeenCalled();
+    expect(hc05SerialPort.open).not.toHaveBeenCalled();
+
+    delete navigator.serial;
   });
 });

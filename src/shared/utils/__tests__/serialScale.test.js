@@ -13,6 +13,7 @@ import {
   getSavedScaleCompatibility,
   getStoredSerialScaleConfig,
   getStoredSerialScaleSettings,
+  isSerialScaleConnected,
   normalizeWeighingScaleSettings,
   pairBluetoothSerialScale,
   reconnectSavedSerialScale,
@@ -389,5 +390,52 @@ describe("weighing scale auto-connect", () => {
       compatible: true,
       reason: "compatible",
     });
+  });
+
+  test("reports weighing scale not connected when paired scale gives no response or fails to open", async () => {
+    let resolveLateOpen;
+    const hangingPort = {
+      open: jest.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveLateOpen = resolve;
+          })
+      ),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(hangingPort),
+      getPorts: jest.fn().mockResolvedValue([hangingPort]),
+    };
+
+    await pairBluetoothSerialScale({ scaleName: "HC-05", autoConnect: true });
+
+    await expect(
+      autoConnectSerialScale(undefined, undefined, { timeoutMs: 25 })
+    ).rejects.toThrow(/Weighing scale not connected/i);
+    expect(isSerialScaleConnected()).toBe(false);
+
+    // Late open resolution after timeout closes the port cleanly.
+    resolveLateOpen();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hangingPort.close).toHaveBeenCalledTimes(1);
+
+    const failingPort = createSerialPort(undefined, undefined);
+    failingPort.getInfo = jest.fn(() => ({
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+    }));
+    failingPort.open = jest
+      .fn()
+      .mockRejectedValue(new Error("Failed to open serial port."));
+    navigator.serial.getPorts.mockResolvedValue([failingPort]);
+
+    await expect(reconnectSavedSerialScale()).rejects.toThrow(
+      /Weighing scale not connected/i
+    );
+    expect(isSerialScaleConnected()).toBe(false);
   });
 });

@@ -19,6 +19,9 @@ const DEFAULT_SERIAL_SETTINGS = {
   stopBits: 1,
 };
 export const BLUETOOTH_SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb";
+const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+const SCALE_NOT_CONNECTED_MESSAGE =
+  "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
 
 const notifyScaleListeners = (event = {}) => {
   const state = {
@@ -353,6 +356,64 @@ export const pairBluetoothSerialScale = async (options = {}) => {
   };
 };
 
+const closePortSilently = async (port) => {
+  if (typeof port?.close !== "function") return;
+  try {
+    await port.close();
+  } catch (_) {
+    // Ignore cleanup close errors when connection fails or times out.
+  }
+};
+
+const openPortWithTimeout = async (
+  port,
+  serialSettings,
+  timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS
+) => {
+  const effectiveTimeoutMs =
+    Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : DEFAULT_CONNECT_TIMEOUT_MS;
+
+  let timerId = null;
+  let timedOut = false;
+
+  const openPromise = Promise.resolve()
+    .then(() => port.open(serialSettings))
+    .then(async () => {
+      if (timedOut) {
+        await closePortSilently(port);
+        return;
+      }
+      if (!port?.readable || typeof port.readable.getReader !== "function") {
+        await closePortSilently(port);
+        throw new Error(SCALE_NOT_CONNECTED_MESSAGE);
+      }
+    })
+    .catch((error) => {
+      if (timedOut) return;
+      if (error?.message?.startsWith("Weighing scale not connected")) {
+        throw error;
+      }
+      throw new Error(SCALE_NOT_CONNECTED_MESSAGE);
+    });
+
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      timedOut = true;
+      reject(new Error(SCALE_NOT_CONNECTED_MESSAGE));
+    }, effectiveTimeoutMs);
+  });
+
+  try {
+    await Promise.race([openPromise, timeoutPromise]);
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+};
+
 const openSerialScale = async (
   port,
   onWeight,
@@ -365,7 +426,7 @@ const openSerialScale = async (
     throw new Error("A weighing scale is already connected.");
   }
 
-  await port.open(serialSettings);
+  await openPortWithTimeout(port, serialSettings, configOverrides?.timeoutMs);
 
   scalePort = port;
   disconnectRequested = false;
@@ -497,6 +558,7 @@ export const connectSerialScale = async (
   await openSerialScale(port, onWeight, onError, serialSettings, {
     scaleName: options?.scaleName,
     autoConnect: options?.autoConnect,
+    timeoutMs: options?.timeoutMs,
   });
 };
 
@@ -558,6 +620,7 @@ export const autoConnectSerialScale = async (
     const portIndex = permittedPorts.indexOf(port);
     await openSerialScale(port, onWeight, onError, serialSettings, {
       portIndex: portIndex >= 0 ? portIndex : undefined,
+      timeoutMs: options?.timeoutMs,
     });
     return {
       connected: true,
@@ -674,6 +737,7 @@ export const reconnectSavedSerialScale = async (
     ...(Number.isInteger(resolvedPortIndex)
       ? { portIndex: resolvedPortIndex }
       : {}),
+    timeoutMs: options?.timeoutMs,
   });
   return {
     connected: true,

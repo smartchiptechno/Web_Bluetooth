@@ -6,14 +6,32 @@ import {
 
 const ESC = "\x1B";
 const GS = "\x1D";
-const PRINTER_SERVICES = [0xffe0, 0xfff0, 0x18f0];
+const PRINTER_SERVICES = [
+  0xffe0,
+  0xfff0,
+  0x18f0,
+  "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+  "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+];
+const PRINTER_NAME_PREFIXES = [
+  "MPT",
+  "MTP",
+  "RPP",
+  "POS",
+  "XP-",
+  "ZJ-",
+  "GP-",
+  "PT-",
+  "Printer",
+  "BlueTooth Printer",
+  "Bluetooth Printer",
+  "Thermal",
+];
+export const BLUETOOTH_PRINTER_FILTERS = [
+  ...PRINTER_SERVICES.map((service) => ({ services: [service] })),
+  ...PRINTER_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+];
 export const BLUETOOTH_SPP_PRINTER_UUID = "00001101-0000-1000-8000-00805f9b34fb";
-const SPP_SERIAL_SETTINGS = {
-  baudRate: 9600,
-  dataBits: 8,
-  parity: "none",
-  stopBits: 1,
-};
 const MAX_STORED_DEVICES = 10;
 const RECONNECT_DELAYS_MS = [1500, 3000, 5000];
 
@@ -32,7 +50,6 @@ let activeWatchAbortController = null;
 
 const listeners = new Set();
 const devicesWithDisconnectListener = new WeakSet();
-const portsWithDisconnectListener = new WeakSet();
 const deviceServiceMap = new WeakMap();
 
 const isSppServiceUuid = (serviceUuid) => {
@@ -49,21 +66,16 @@ export const isWebBluetoothPrinterSupported = () =>
   "bluetooth" in navigator &&
   typeof navigator.bluetooth?.requestDevice === "function";
 
-export const isBluetoothSppPrinterSupported = () =>
-  typeof navigator !== "undefined" &&
-  "serial" in navigator &&
-  typeof navigator.serial?.requestPort === "function";
+export const isBluetoothSppPrinterSupported = () => false;
 
 export const isBluetoothPrinterSupported = () =>
-  isWebBluetoothPrinterSupported() || isBluetoothSppPrinterSupported();
+  isWebBluetoothPrinterSupported();
 
 export const isBluetoothAutoReconnectSupported = () =>
   isWebBluetoothPrinterSupported() &&
   typeof navigator.bluetooth?.getDevices === "function";
 
-export const isBluetoothSppAutoReconnectSupported = () =>
-  isBluetoothSppPrinterSupported() &&
-  typeof navigator.serial?.getPorts === "function";
+export const isBluetoothSppAutoReconnectSupported = () => false;
 
 const normalizeStoredDevice = (item) => {
   if (!item || typeof item !== "object") return null;
@@ -601,87 +613,6 @@ const findPermittedDevice = (permittedDevices, stored) => {
   return null;
 };
 
-const getScalePortIndex = () => {
-  const scaleConfig = getItemFromLocalStorage(AppConstants.serialScale);
-  if (!scaleConfig || typeof scaleConfig !== "object") return null;
-  return Number.isInteger(scaleConfig.portIndex) ? scaleConfig.portIndex : null;
-};
-
-const findMatchingSppPorts = (permittedPorts, stored = {}) => {
-  if (!Array.isArray(permittedPorts) || permittedPorts.length === 0) {
-    return [];
-  }
-
-  const scalePortIndex = getScalePortIndex();
-  const hasScaleConfig = Boolean(getItemFromLocalStorage(AppConstants.serialScale));
-  const candidatePorts = permittedPorts.filter(
-    (_, idx) => idx !== scalePortIndex || idx === stored.portIndex,
-  );
-
-  if (
-    Number.isInteger(stored.portIndex) &&
-    stored.portIndex >= 0 &&
-    stored.portIndex < permittedPorts.length &&
-    stored.portIndex !== scalePortIndex
-  ) {
-    return [permittedPorts[stored.portIndex]];
-  }
-
-  // Do not hijack the weighing scale's serial port when the printer does not
-  // yet have a dedicated portIndex on a single-port serial list.
-  if (hasScaleConfig && candidatePorts.length <= 1 && !Number.isInteger(stored.portIndex)) {
-    return [];
-  }
-
-  const targetBtUuid =
-    typeof stored.bluetoothServiceClassId === "string" &&
-    stored.bluetoothServiceClassId.trim()
-      ? stored.bluetoothServiceClassId.trim().toLowerCase()
-      : null;
-  const hasUsbIds =
-    Number.isInteger(stored.vendorId) || Number.isInteger(stored.productId);
-
-  const matches = candidatePorts.filter((port) => {
-    const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
-    if (targetBtUuid && info.bluetoothServiceClassId) {
-      return (
-        String(info.bluetoothServiceClassId).trim().toLowerCase() ===
-        targetBtUuid
-      );
-    }
-    if (hasUsbIds) {
-      return (
-        (stored.vendorId === null || info.usbVendorId === stored.vendorId) &&
-        (stored.productId === null || info.usbProductId === stored.productId)
-      );
-    }
-    return false;
-  });
-
-  if (matches.length > 0) return matches;
-
-  // On Windows some Bluetooth SPP COM ports return empty getInfo(); match the
-  // single remaining non-scale port when USB IDs were not stored.
-  if (!hasUsbIds && candidatePorts.length === 1) {
-    return candidatePorts;
-  }
-
-  return [];
-};
-
-const requestBluetoothSppPort = async () => {
-  try {
-    return await navigator.serial.requestPort({
-      allowedBluetoothServiceClassIds: [BLUETOOTH_SPP_PRINTER_UUID],
-    });
-  } catch (error) {
-    if (error?.name === "AbortError" || error?.name === "NotFoundError") {
-      throw error;
-    }
-    return await navigator.serial.requestPort();
-  }
-};
-
 const closeSppPrinterConnection = async () => {
   if (sppDisconnectPromise) return sppDisconnectPromise;
   const activePort = sppPort;
@@ -711,119 +642,6 @@ const closeSppPrinterConnection = async () => {
   return sppDisconnectPromise;
 };
 
-const attachSppDisconnectListener = (port) => {
-  if (
-    !port ||
-    typeof port.addEventListener !== "function" ||
-    portsWithDisconnectListener.has(port)
-  ) {
-    return;
-  }
-  portsWithDisconnectListener.add(port);
-  port.addEventListener("disconnect", () => {
-    if (sppPort !== port) return;
-    sppPort = null;
-    sppWriter = null;
-    sppPrinterName = "";
-    sppPrinterId = "";
-    connectionStatus = "disconnected";
-    notifyListeners();
-  });
-};
-
-const openSppPrinterPort = async (port, options = {}) => {
-  if (sppDisconnectPromise) await sppDisconnectPromise;
-  if (printerDevice?.gatt?.connected) {
-    await printerDevice.gatt.disconnect();
-  }
-  printerCharacteristic = null;
-  if (sppPort && sppPort !== port) {
-    await closeSppPrinterConnection();
-  }
-
-  if (!sppPort) {
-    await port.open(SPP_SERIAL_SETTINGS);
-  }
-
-  const writer =
-    sppWriter ||
-    (port.writable && typeof port.writable.getWriter === "function"
-      ? port.writable.getWriter()
-      : null);
-  if (!writer) {
-    if (typeof port.close === "function") {
-      try {
-        await port.close();
-      } catch (_) {
-        // Ignore cleanup close error.
-      }
-    }
-    throw new Error("Bluetooth SPP printer port is not writable.");
-  }
-
-  const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
-  const bluetoothServiceClassId =
-    typeof info.bluetoothServiceClassId === "string" &&
-    info.bluetoothServiceClassId.trim()
-      ? info.bluetoothServiceClassId.trim()
-      : BLUETOOTH_SPP_PRINTER_UUID;
-  const vendorId = Number.isInteger(info.usbVendorId) ? info.usbVendorId : null;
-  const productId = Number.isInteger(info.usbProductId)
-    ? info.usbProductId
-    : null;
-  const resolvedName =
-    typeof options.deviceName === "string" && options.deviceName.trim()
-      ? options.deviceName.trim()
-      : "Bluetooth Printer (SPP)";
-  const resolvedId =
-    typeof options.deviceId === "string" && options.deviceId.trim()
-      ? options.deviceId.trim()
-      : `spp:${bluetoothServiceClassId}:${vendorId ?? "bt"}:${productId ?? "0"}`;
-
-  let portIndex = Number.isInteger(options.portIndex)
-    ? options.portIndex
-    : null;
-  if (
-    portIndex === null &&
-    typeof navigator.serial?.getPorts === "function"
-  ) {
-    try {
-      const permittedPorts = await navigator.serial.getPorts();
-      if (Array.isArray(permittedPorts)) {
-        const idx = permittedPorts.indexOf(port);
-        if (idx >= 0) portIndex = idx;
-      }
-    } catch (_) {
-      // Optional portIndex lookup.
-    }
-  }
-
-  sppPort = port;
-  sppWriter = writer;
-  sppPrinterName = resolvedName;
-  sppPrinterId = resolvedId;
-  manualDisconnectRequested = false;
-  connectionStatus = "connected";
-  attachSppDisconnectListener(port);
-
-  saveStoredBluetoothDevice({
-    id: resolvedId,
-    rawName: resolvedName,
-    name: resolvedName,
-    serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
-    transport: "spp",
-    bluetoothServiceClassId,
-    vendorId,
-    productId,
-    portIndex,
-    autoConnect:
-      typeof options?.autoConnect === "boolean" ? options.autoConnect : true,
-  });
-
-  notifyListeners();
-  return resolvedName;
-};
-
 export const getSavedPrinterCompatibility = async (targetPrinter) => {
   const targetId =
     typeof targetPrinter === "object" && targetPrinter !== null
@@ -850,20 +668,7 @@ export const getSavedPrinterCompatibility = async (targetPrinter) => {
     targetPrinter !== null &&
     isSppPrinterEntry(targetPrinter)
   ) {
-    if (!isBluetoothSppAutoReconnectSupported()) {
-      return { compatible: false, reason: "unsupported" };
-    }
-    const permittedPorts = await navigator.serial.getPorts();
-    const matches = findMatchingSppPorts(permittedPorts, targetPrinter);
-    if (matches.length === 0) {
-      return { compatible: false, reason: "not_paired" };
-    }
-    return {
-      compatible: true,
-      reason: "compatible",
-      transport: "spp",
-      port: matches[0],
-    };
+    return { compatible: false, reason: "not_paired" };
   }
 
   if (!isBluetoothAutoReconnectSupported()) {
@@ -973,14 +778,8 @@ export const autoConnectBluetoothPrinter = async ({
   const hasBleCandidate = candidateStoredDevices.some(
     (item) => !isSppPrinterEntry(item),
   );
-  const hasSppCandidate = candidateStoredDevices.some((item) =>
-    isSppPrinterEntry(item),
-  );
 
-  if (
-    (!hasBleCandidate || !isBluetoothAutoReconnectSupported()) &&
-    (!hasSppCandidate || !isBluetoothSppAutoReconnectSupported())
-  ) {
+  if (!hasBleCandidate || !isBluetoothAutoReconnectSupported()) {
     return null;
   }
 
@@ -989,42 +788,11 @@ export const autoConnectBluetoothPrinter = async ({
 
   autoConnectPromise = (async () => {
     try {
-      const permittedBleDevices =
-        hasBleCandidate && isBluetoothAutoReconnectSupported()
-          ? await navigator.bluetooth.getDevices()
-          : [];
-      const permittedSppPorts =
-        hasSppCandidate && isBluetoothSppAutoReconnectSupported()
-          ? await navigator.serial.getPorts()
-          : [];
+      const permittedBleDevices = await navigator.bluetooth.getDevices();
 
       for (const stored of candidateStoredDevices) {
         if (manualDisconnectRequested) break;
-
-        if (isSppPrinterEntry(stored)) {
-          const matchingPorts = findMatchingSppPorts(permittedSppPorts, stored);
-          if (matchingPorts.length === 0) continue;
-
-          try {
-            const name = await openSppPrinterPort(matchingPorts[0], {
-              deviceId: stored.id,
-              deviceName: stored.rawName || stored.name,
-              autoConnect:
-                typeof autoConnect === "boolean"
-                  ? autoConnect
-                  : stored.autoConnect !== false,
-            });
-            return {
-              connected: true,
-              alreadyConnected: false,
-              name,
-              id: sppPrinterId || stored.id || "",
-            };
-          } catch (_) {
-            // Try remaining candidates.
-          }
-          continue;
-        }
+        if (isSppPrinterEntry(stored)) continue;
 
         const bluetoothDevice = findPermittedDevice(
           permittedBleDevices || [],
@@ -1095,29 +863,20 @@ export const connectBluetoothPrinter = async (options = {}) => {
     deviceId = "",
     deviceName = "",
     serviceUuid = null,
-    transport = null,
     forcePicker = false,
     autoConnect,
   } = options;
-  const isSppTarget = transport === "spp" || isSppServiceUuid(serviceUuid);
 
-  if (isSppTarget && !isBluetoothSppPrinterSupported()) {
-    throw new Error(
-      "Classic Bluetooth SPP printer pairing requires Chrome or Edge.",
-    );
-  }
-  if (!isSppTarget && !isWebBluetoothPrinterSupported()) {
+  if (!isWebBluetoothPrinterSupported()) {
     throw new Error(
       "Bluetooth printing is not supported in this browser. Use Chrome or Edge over HTTPS.",
     );
   }
 
   const isRequestedPrinterConnected =
-    (isBleConnected() || isSppConnected()) &&
+    isBleConnected() &&
     Boolean(deviceId || deviceName) &&
-    (deviceId
-      ? (isBleConnected() ? printerDevice.id : sppPrinterId) === deviceId
-      : getPrinterName() === deviceName);
+    (deviceId ? printerDevice.id === deviceId : getPrinterName() === deviceName);
 
   if (isRequestedPrinterConnected) {
     return getPrinterName();
@@ -1126,63 +885,6 @@ export const connectBluetoothPrinter = async (options = {}) => {
   clearPendingReconnect();
   abortAdvertisementWatch();
   manualDisconnectRequested = false;
-
-  if (isSppTarget) {
-    if (
-      (deviceId || deviceName) &&
-      !forcePicker &&
-      isBluetoothSppAutoReconnectSupported()
-    ) {
-      connectionStatus = "connecting";
-      notifyListeners();
-
-      try {
-        const permittedPorts = await navigator.serial.getPorts();
-        const storedMatch = getStoredBluetoothDevices().find(
-          (item) =>
-            (deviceId && item.id === deviceId) ||
-            (deviceName &&
-              (item.name === deviceName || item.rawName === deviceName)),
-        );
-        const matches = findMatchingSppPorts(permittedPorts, storedMatch || {});
-        if (matches.length === 0) {
-          throw new Error(
-            "Saved printer is unavailable or no longer permitted. Use the printer setup button to pair it again.",
-          );
-        }
-
-        return await openSppPrinterPort(matches[0], {
-          deviceId: deviceId || storedMatch?.id || "",
-          deviceName: deviceName || storedMatch?.name || "",
-          autoConnect,
-        });
-      } catch (error) {
-        if (!isBleConnected() && !isSppConnected()) {
-          connectionStatus = "disconnected";
-          notifyListeners();
-        }
-        throw error;
-      }
-    }
-
-    connectionStatus = "connecting";
-    notifyListeners();
-
-    try {
-      const port = await requestBluetoothSppPort();
-      return await openSppPrinterPort(port, {
-        deviceId,
-        deviceName,
-        autoConnect,
-      });
-    } catch (error) {
-      if (!isBleConnected() && !isSppConnected()) {
-        connectionStatus = "disconnected";
-        notifyListeners();
-      }
-      throw error;
-    }
-  }
 
   if (sppPort) {
     await closeSppPrinterConnection();
@@ -1230,7 +932,7 @@ export const connectBluetoothPrinter = async (options = {}) => {
           optionalServices: PRINTER_SERVICES,
         }
       : {
-          acceptAllDevices: true,
+          filters: BLUETOOTH_PRINTER_FILTERS,
           optionalServices: PRINTER_SERVICES,
         };
 

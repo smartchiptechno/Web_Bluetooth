@@ -46,14 +46,11 @@ import {
   toDbAnalyzerSettings,
 } from "../../../../shared/utils/serialAnalyzer";
 import {
-  BLUETOOTH_SPP_PRINTER_UUID,
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
   getBluetoothPrinterState,
   getStoredBluetoothDevices,
   getStoredBluetoothPrinterKey,
-  isBluetoothPrinterSupported,
-  isBluetoothSppPrinterSupported,
   isWebBluetoothPrinterSupported,
   normalizeBluetoothPrinterSettings,
   removeStoredBluetoothDevice,
@@ -136,7 +133,6 @@ const SettingsPage = () => {
   const [printerSettings, setPrinterSettings] = useState(() =>
     normalizeBluetoothPrinterSettings(),
   );
-  const [classicPrinterName, setClassicPrinterName] = useState("Amigos 2-inch");
   const [isPairingPrinter, setIsPairingPrinter] = useState(false);
 
   const idToFetch = isDevice ? deviceid : selectedDeviceId;
@@ -382,26 +378,6 @@ const SettingsPage = () => {
       applyPairedPrinterState(name, null);
     } catch (err) {
       errorToast(err.message || "Could not pair Bluetooth printer");
-    } finally {
-      setIsPairingPrinter(false);
-    }
-  };
-
-  const handlePairClassicBluetoothPrinter = async () => {
-    setIsPairingPrinter(true);
-    try {
-      const preferredName =
-        classicPrinterName.trim() || "Amigos Bluetooth Printer";
-      const name = await connectBluetoothPrinter({
-        transport: "spp",
-        serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
-        deviceName: preferredName,
-        forcePicker: true,
-        autoConnect: printerSettings.autoConnect,
-      });
-      applyPairedPrinterState(name, BLUETOOTH_SPP_PRINTER_UUID);
-    } catch (err) {
-      errorToast(err.message || "Could not pair Classic Bluetooth printer");
     } finally {
       setIsPairingPrinter(false);
     }
@@ -1729,41 +1705,9 @@ const SettingsPage = () => {
                                           : "Pair Printer"}
                                       </Button>
                                     </InputGroup>
-                                    <div className="mt-2 d-flex flex-wrap align-items-center gap-2">
-                                      <Form.Control
-                                        type="text"
-                                        size="sm"
-                                        style={{ maxWidth: "240px" }}
-                                        aria-label="Windows Bluetooth Printer Name"
-                                        placeholder="Printer name (e.g. Amigos 2-inch)"
-                                        value={classicPrinterName}
-                                        onChange={(event) =>
-                                          setClassicPrinterName(
-                                            event.target.value,
-                                          )
-                                        }
-                                      />
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline-secondary"
-                                        disabled={
-                                          isPairingPrinter ||
-                                          !isBluetoothSppPrinterSupported()
-                                        }
-                                        onClick={
-                                          handlePairClassicBluetoothPrinter
-                                        }
-                                      >
-                                        <FaBluetooth className="me-1" />
-                                        {isPairingPrinter
-                                          ? "Pairing..."
-                                          : "Pair Windows BT Printer"}
-                                      </Button>
-                                    </div>
                                     <Form.Text className="text-muted">
-                                      {isBluetoothPrinterSupported()
-                                        ? "Use Pair Printer for BLE printers (remove from Windows Bluetooth first if not listed), or Pair Windows BT Printer for printers paired in Windows Bluetooth (like Amigos 2-inch), then click Save Settings."
+                                      {isWebBluetoothPrinterSupported()
+                                        ? "Use Pair Printer to pair your Bluetooth printer (only Bluetooth printers are shown), then click Save Settings."
                                         : "Bluetooth printing requires Chrome or Edge over HTTPS."}
                                     </Form.Text>
                                   </Form.Group>

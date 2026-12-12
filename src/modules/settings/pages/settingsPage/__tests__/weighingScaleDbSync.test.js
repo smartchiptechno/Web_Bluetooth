@@ -12,6 +12,24 @@ const mockRefetch = jest.fn();
 const mockSuccessToast = jest.fn();
 const mockErrorToast = jest.fn();
 const mockNavigate = jest.fn();
+const mockPdfSave = jest.fn();
+const mockPdfText = jest.fn();
+const mockAutoTable = jest.fn((doc) => {
+  doc.lastAutoTable = { finalY: 120 };
+});
+
+jest.mock("jspdf", () => {
+  return function MockJsPDF() {
+    return {
+      setFontSize: jest.fn(),
+      setFont: jest.fn(),
+      text: (...args) => mockPdfText(...args),
+      save: (...args) => mockPdfSave(...args),
+    };
+  };
+});
+
+jest.mock("jspdf-autotable", () => (...args) => mockAutoTable(...args));
 
 let mockDeviceData = null;
 let mockLocationState = {};
@@ -838,6 +856,12 @@ describe("Weighing scale settings DB persistence", () => {
     render(<SettingsPage />);
 
     fireEvent.click(screen.getByRole("tab", { name: /Bluetooth Printer/i }));
+    expect(
+      screen.queryByRole("button", { name: /Pair Windows BT Printer/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Windows Bluetooth Printer Name/i)
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Pair Printer/i }));
 
     await waitFor(() =>
@@ -1061,6 +1085,150 @@ describe("Weighing scale settings DB persistence", () => {
     expect(screen.getByText(/^Buf Qty:/i)).toHaveTextContent("Buf Qty: 20.00 L");
     expect(screen.getByText(/^Buf Total Amount:/i)).toHaveTextContent(
       "Buf Total Amount: Rs. 1010.00"
+    );
+  });
+
+  test("CollectionPage shows weighing scale not connected message when paired scale is unavailable on connect", async () => {
+    const btSerialPort = {
+      open: jest.fn().mockRejectedValue(new Error("Failed to open serial port.")),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(btSerialPort),
+      getPorts: jest.fn().mockResolvedValue([btSerialPort]),
+    };
+
+    const {
+      pairBluetoothSerialScale,
+    } = require("../../../../../shared/utils/serialScale");
+    await pairBluetoothSerialScale({ scaleName: "HC-05", autoConnect: true });
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      weighingScaleSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        tareCommand: "T",
+        autoTare: true,
+        accuracy: 10,
+        selectedScale: "HC-05",
+        autoConnect: true,
+      },
+    };
+
+    render(<CollectionPage />);
+
+    expect(
+      await screen.findByText(/Weighing scale not connected/i)
+    ).toBeInTheDocument();
+    expect(mockErrorToast).toHaveBeenCalledWith(
+      expect.stringMatching(/Weighing scale not connected/i)
+    );
+    expect(
+      screen.getByRole("button", { name: /Retry Connect/i })
+    ).toBeInTheDocument();
+
+    mockErrorToast.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /Retry Connect/i }));
+
+    await waitFor(() =>
+      expect(mockErrorToast).toHaveBeenCalledWith(
+        expect.stringMatching(/Weighing scale not connected/i)
+      )
+    );
+
+    delete navigator.serial;
+  });
+
+  test("CollectionPage records table indicates FAT and Quantity modes for collected records", async () => {
+    mockShiftRecords = [
+      {
+        _id: "rec-mode-1",
+        CODE: 1,
+        MILKTYPE: "C",
+        FAT: 4.2,
+        SNF: 8.5,
+        CLR: 28,
+        QTY: 10.5,
+        RATE: 35,
+        INCENTIVEAMOUNT: 5,
+        RECORDTYPE: "A",
+        ANALYZERMODE: "AUTO",
+        WEIGHTMODE: "MANUAL",
+      },
+      {
+        _id: "rec-mode-2",
+        CODE: 2,
+        MILKTYPE: "B",
+        FAT: 7.0,
+        SNF: 9.1,
+        CLR: 30,
+        QTY: 20.0,
+        RATE: 50,
+        INCENTIVEAMOUNT: 10,
+        RECORDTYPE: "A",
+        ANALYZERMODE: "MANUAL",
+        WEIGHTMODE: "AUTO",
+      },
+    ];
+
+    render(<CollectionPage />);
+
+    expect(
+      await screen.findByText(/Detailed Shift Data/i)
+    ).toBeInTheDocument();
+
+    expect(screen.getByLabelText("FAT Mode: AUTO")).toHaveTextContent("AUTO");
+    expect(screen.getByLabelText("Qty Mode: MANUAL")).toHaveTextContent("MANUAL");
+    expect(screen.getByLabelText("FAT Mode: MANUAL")).toHaveTextContent("MANUAL");
+    expect(screen.getByLabelText("Qty Mode: AUTO")).toHaveTextContent("AUTO");
+
+    mockPdfSave.mockClear();
+    mockAutoTable.mockClear();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Print Shift Records PDF/i })
+    );
+
+    expect(mockAutoTable).toHaveBeenCalledTimes(2);
+    expect(mockAutoTable.mock.calls[0][1].body).toEqual([
+      [
+        1,
+        "0001",
+        "C",
+        "4.2",
+        "AUTO",
+        "8.5",
+        28,
+        "10.50",
+        "MANUAL",
+        "35.00",
+        "367.50",
+        "5.00",
+        "372.50",
+      ],
+      [
+        2,
+        "0002",
+        "B",
+        "7.0",
+        "MANUAL",
+        "9.1",
+        30,
+        "20.00",
+        "AUTO",
+        "50.00",
+        "1000.00",
+        "10.00",
+        "1010.00",
+      ],
+    ]);
+    expect(mockPdfSave).toHaveBeenCalledWith(
+      expect.stringMatching(/^Shift_Records_0010001_.*\.pdf$/)
     );
   });
 });

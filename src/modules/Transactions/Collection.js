@@ -21,7 +21,10 @@ import {
   FaPercent,
   FaPrint,
   FaWeightHanging,
+  FaFilePdf,
 } from "react-icons/fa";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { FaBottleDroplet } from "react-icons/fa6"; // if using FA6
 
 import {
@@ -87,6 +90,20 @@ const normalizeMilkType = (milkType) => {
   return "";
 };
 
+const formatRecordMode = (mode) => {
+  const normalized = String(mode ?? "")
+    .trim()
+    .toUpperCase();
+  if (!normalized) return "—";
+  if (normalized === "AUTO" || normalized === "A" || normalized === "1") {
+    return "AUTO";
+  }
+  if (normalized === "MANUAL" || normalized === "M" || normalized === "0") {
+    return "MANUAL";
+  }
+  return normalized;
+};
+
 export default function MilkEntryPage() {
   const [printerState, setPrinterState] = useState(() =>
     getBluetoothPrinterState(),
@@ -110,6 +127,7 @@ export default function MilkEntryPage() {
     isSerialScaleConnected(),
   );
   const [scaleMatchStatus, setScaleMatchStatus] = useState("checking");
+  const [scaleConnectionError, setScaleConnectionError] = useState("");
   const [isScaleBusy, setIsScaleBusy] = useState(false);
   const [scaleConfig, setScaleConfig] = useState(() =>
     getStoredSerialScaleConfig(),
@@ -171,6 +189,9 @@ export default function MilkEntryPage() {
     const unsubscribeScale = subscribeSerialScale((scaleState) => {
       if (!isMounted) return;
       setIsScaleConnected(scaleState.connected);
+      if (scaleState.connected) {
+        setScaleConnectionError("");
+      }
       if (
         scaleState.weight !== undefined &&
         isScaleAutoModeRef.current &&
@@ -184,9 +205,11 @@ export default function MilkEntryPage() {
         setWeightMode("AUTO");
       }
       if (scaleState.error) {
-        errorToast(
-          scaleState.error.message || "Connection to weighing scale was lost",
-        );
+        const message =
+          scaleState.error.message ||
+          "Weighing scale not connected. Connection to weighing scale was lost.";
+        setScaleConnectionError(message);
+        errorToast(message);
       }
     });
 
@@ -419,6 +442,7 @@ export default function MilkEntryPage() {
       });
     };
 
+    setScaleConnectionError("");
     getSavedScaleCompatibility(dbSelectedScale)
       .then((compatibility) => {
         if (!isMounted) return;
@@ -428,6 +452,7 @@ export default function MilkEntryPage() {
               ? "no_scale_selected"
               : "incompatible";
           setScaleMatchStatus(nextStatus);
+          setScaleConnectionError("");
           if (isSerialScaleConnected()) {
             disconnectSerialScale()
               .then(() => {
@@ -445,6 +470,7 @@ export default function MilkEntryPage() {
         setScaleMatchStatus("compatible");
         if (!shouldAutoConnect) return;
 
+        setIsScaleBusy(true);
         autoConnectSerialScale(undefined, undefined, {
           autoConnect: true,
           selectedScale: dbSelectedScale,
@@ -454,6 +480,7 @@ export default function MilkEntryPage() {
             if (!isMounted) return;
             if (result?.connected) {
               setIsScaleConnected(true);
+              setScaleConnectionError("");
               setScaleConfig(getStoredSerialScaleConfig());
               if (!result.alreadyConnected) {
                 successToast(`${dbSelectedScale} connected automatically.`);
@@ -463,8 +490,17 @@ export default function MilkEntryPage() {
               redirectToScaleSettings("not_paired");
             }
           })
-          .catch(() => {
-            // Keep manual scale connection available if the saved scale is offline.
+          .catch((err) => {
+            if (!isMounted) return;
+            const message =
+              err?.message ||
+              "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+            setIsScaleConnected(false);
+            setScaleConnectionError(message);
+            errorToast(message);
+          })
+          .finally(() => {
+            if (isMounted) setIsScaleBusy(false);
           });
       })
       .catch(() => {
@@ -1104,8 +1140,23 @@ export default function MilkEntryPage() {
     }
   };
 
+  const handleScaleConnectionFailure = (err) => {
+    const isPickerCancel =
+      err?.name === "AbortError" || err?.name === "NotFoundError";
+    if (isPickerCancel) {
+      errorToast("No weighing scale selected.");
+      return;
+    }
+    const message =
+      err?.message ||
+      "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+    setScaleConnectionError(message);
+    errorToast(message);
+  };
+
   const handleConnectScale = async () => {
     setIsScaleBusy(true);
+    setScaleConnectionError("");
     try {
       await connectSerialScale(
         undefined,
@@ -1119,6 +1170,7 @@ export default function MilkEntryPage() {
         },
       );
       setIsScaleConnected(true);
+      setScaleConnectionError("");
       setScaleMatchStatus("compatible");
       const nextConfig = getStoredSerialScaleConfig();
       setScaleConfig(nextConfig);
@@ -1137,7 +1189,7 @@ export default function MilkEntryPage() {
       }
       successToast("Scale connected. Weight readings will fill QTY.");
     } catch (err) {
-      errorToast(err.message || "Could not connect to weighing scale");
+      handleScaleConnectionFailure(err);
     } finally {
       setIsScaleBusy(false);
     }
@@ -1148,6 +1200,7 @@ export default function MilkEntryPage() {
     try {
       await disconnectSerialScale();
       setIsScaleConnected(false);
+      setScaleConnectionError("");
       successToast("Weighing scale disconnected");
     } catch (err) {
       errorToast(err.message || "Could not disconnect weighing scale");
@@ -1158,6 +1211,7 @@ export default function MilkEntryPage() {
 
   const handleReconnectSavedScale = async () => {
     setIsScaleBusy(true);
+    setScaleConnectionError("");
     try {
       const result = await reconnectSavedSerialScale(undefined, undefined, {
         selectedScale: dbSelectedScale || undefined,
@@ -1167,6 +1221,7 @@ export default function MilkEntryPage() {
         preferStoredPort: dbAutoConnect === true,
       });
       setIsScaleConnected(true);
+      setScaleConnectionError("");
       setScaleMatchStatus("compatible");
       if (!dbBaudRate) {
         setScaleBaudRate(String(result.baudRate));
@@ -1174,7 +1229,7 @@ export default function MilkEntryPage() {
       setScaleConfig(getStoredSerialScaleConfig());
       successToast(`${dbSelectedScale || "Weighing scale"} connected.`);
     } catch (err) {
-      errorToast(err.message || "Could not reconnect to saved weighing scale");
+      handleScaleConnectionFailure(err);
     } finally {
       setIsScaleBusy(false);
     }
@@ -1213,18 +1268,9 @@ export default function MilkEntryPage() {
               autoConnect: resolvedAutoConnect,
             }
           : {
-              deviceName:
-                forcePicker && savedPrinterTarget?.transport === "spp"
-                  ? savedPrinterTarget.name
-                  : "",
-              serviceUuid:
-                forcePicker && savedPrinterTarget
-                  ? savedPrinterTarget.serviceUuid
-                  : null,
-              transport:
-                forcePicker && savedPrinterTarget
-                  ? savedPrinterTarget.transport
-                  : null,
+              deviceName: "",
+              serviceUuid: null,
+              transport: null,
               forcePicker,
               autoConnect:
                 typeof dbPrinterAutoConnect === "boolean"
@@ -1400,6 +1446,126 @@ export default function MilkEntryPage() {
     shiftRecords.filter((rec) => normalizeMilkType(rec.MILKTYPE) === "B"),
   );
 
+  const handleExportShiftPdf = () => {
+    if (!shiftRecords.length) {
+      errorToast("No records available to export.");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape" });
+    const dairyTitle = userInfo?.dairyName || "SMARTMILK";
+    let currentY = 12;
+
+    doc.setFontSize(14);
+    doc.setFont("helvetica", "bold");
+    doc.text(`${dairyTitle} - Detailed Shift Collection`, 14, currentY);
+    currentY += 7;
+
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(
+      `Device: ${deviceCode || "-"} | Date: ${sampleDate || "-"} | Shift: ${sampleShift || "-"}`,
+      14,
+      currentY,
+    );
+    currentY += 6;
+
+    const tableRows = shiftRecords.map((record, index) => {
+      const qty = Number(record.QTY || 0);
+      const rate = Number(record.RATE || 0);
+      const incentive = Number(record.INCENTIVEAMOUNT || 0);
+      const amount = qty * rate;
+      const total = amount + incentive;
+      return [
+        index + 1,
+        String(record.CODE ?? "").padStart(4, "0"),
+        record.MILKTYPE || "",
+        Number(record.FAT || 0).toFixed(1),
+        formatRecordMode(record.ANALYZERMODE),
+        Number(record.SNF || 0).toFixed(1),
+        record.CLR ?? 0,
+        qty.toFixed(2),
+        formatRecordMode(record.WEIGHTMODE),
+        rate.toFixed(2),
+        amount.toFixed(2),
+        incentive.toFixed(2),
+        total.toFixed(2),
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY,
+      head: [
+        [
+          "#",
+          "Code",
+          "Milk",
+          "FAT %",
+          "FAT Mode",
+          "SNF %",
+          "CLR",
+          "Qty (L)",
+          "Qty Mode",
+          "Rate",
+          "Amount",
+          "Incentive",
+          "Total",
+        ],
+      ],
+      body: tableRows,
+      styles: { fontSize: 8 },
+      theme: "grid",
+    });
+
+    const summaryStartY = (doc.lastAutoTable?.finalY || currentY) + 8;
+    autoTable(doc, {
+      startY: summaryStartY,
+      head: [
+        [
+          "Summary",
+          "Samples",
+          "Avg FAT (%)",
+          "Avg SNF (%)",
+          "Total Qty (L)",
+          "Total Amount (Rs.)",
+        ],
+      ],
+      body: [
+        [
+          "COW",
+          cowSummary.count,
+          cowSummary.avgFat.toFixed(1),
+          cowSummary.avgSnf.toFixed(1),
+          cowSummary.totalQty.toFixed(2),
+          cowSummary.totalAmount.toFixed(2),
+        ],
+        [
+          "BUF",
+          bufSummary.count,
+          bufSummary.avgFat.toFixed(1),
+          bufSummary.avgSnf.toFixed(1),
+          bufSummary.totalQty.toFixed(2),
+          bufSummary.totalAmount.toFixed(2),
+        ],
+        [
+          "TOTAL",
+          shiftSummary.count,
+          shiftSummary.avgFat.toFixed(1),
+          shiftSummary.avgSnf.toFixed(1),
+          shiftSummary.totalQty.toFixed(2),
+          shiftSummary.totalAmount.toFixed(2),
+        ],
+      ],
+      styles: { fontSize: 9 },
+      theme: "striped",
+    });
+
+    const safeDate = String(sampleDate || "shift").replace(/[\\/]/g, "-");
+    doc.save(
+      `Shift_Records_${deviceCode || "device"}_${safeDate}_${sampleShift || "SHIFT"}.pdf`,
+    );
+  };
+
   return (
     <Container fluid className="device-page">
       <Card className="mx-auto collection-entry-card">
@@ -1550,6 +1716,30 @@ export default function MilkEntryPage() {
                   </Button>
                 </Alert>
               ))}
+          {isSerialScaleSupported() &&
+            !isScaleConnected &&
+            scaleConnectionError && (
+              <Alert
+                variant="danger"
+                className="collection-connect-alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+              >
+                <span className="fw-semibold">{scaleConnectionError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline-danger"
+                  className="py-1 px-3 fw-semibold"
+                  disabled={isScaleBusy}
+                  onClick={
+                    scaleMatchStatus === "compatible"
+                      ? handleReconnectSavedScale
+                      : handleConnectScale
+                  }
+                >
+                  Retry Connect
+                </Button>
+              </Alert>
+            )}
           {isSerialScaleSupported() &&
             !isScaleConnected &&
             scaleMatchStatus === "compatible" &&
@@ -2231,6 +2421,18 @@ export default function MilkEntryPage() {
                   Total Amount:{" "}
                   <strong>Rs. {shiftSummary.totalAmount.toFixed(2)}</strong>
                 </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="light"
+                  className="collection-pdf-btn"
+                  onClick={handleExportShiftPdf}
+                  disabled={!shiftRecords.length}
+                  aria-label="Print Shift Records PDF"
+                >
+                  <FaFilePdf className="text-danger" />
+                  Print PDF
+                </Button>
               </div>
             </Card.Header>
             <Card.Body className="p-0">
@@ -2313,7 +2515,10 @@ export default function MilkEntryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {shiftData?.map((record, index) => (
+                    {shiftData?.map((record, index) => {
+                      const fatMode = formatRecordMode(record.ANALYZERMODE);
+                      const qtyMode = formatRecordMode(record.WEIGHTMODE);
+                      return (
                       <tr
                         key={record._id}
                         className={
@@ -2333,10 +2538,44 @@ export default function MilkEntryPage() {
                             {record.MILKTYPE}
                           </span>
                         </td>
-                        <td>{record.FAT.toFixed(1)}</td>
+                        <td>
+                          <div className="collection-metric-cell">
+                            <span>{record.FAT.toFixed(1)}</span>
+                            <span
+                              className={`collection-mode-pill ${
+                                fatMode === "AUTO"
+                                  ? "auto"
+                                  : fatMode === "MANUAL"
+                                    ? "manual"
+                                    : ""
+                              }`}
+                              title={`FAT Mode: ${fatMode}`}
+                              aria-label={`FAT Mode: ${fatMode}`}
+                            >
+                              {fatMode}
+                            </span>
+                          </div>
+                        </td>
                         <td>{record.SNF.toFixed(1)}</td>
                         <td>{record.CLR}</td>
-                        <td>{record.QTY.toFixed(2)}</td>
+                        <td>
+                          <div className="collection-metric-cell">
+                            <span>{record.QTY.toFixed(2)}</span>
+                            <span
+                              className={`collection-mode-pill ${
+                                qtyMode === "AUTO"
+                                  ? "auto"
+                                  : qtyMode === "MANUAL"
+                                    ? "manual"
+                                    : ""
+                              }`}
+                              title={`Qty Mode: ${qtyMode}`}
+                              aria-label={`Qty Mode: ${qtyMode}`}
+                            >
+                              {qtyMode}
+                            </span>
+                          </div>
+                        </td>
                         <td>{record.RATE.toFixed(2)}</td>
                         <td>{(record.QTY * record.RATE).toFixed(2)}</td>
                         <td>{record.INCENTIVEAMOUNT.toFixed(2)}</td>
@@ -2402,7 +2641,8 @@ export default function MilkEntryPage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
