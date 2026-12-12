@@ -509,7 +509,7 @@
     background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
     border-color: #2b50a1;
     backdrop-filter: blur(10px);
-    border-left: 4px solid #28a745;
+    border-left: 4px solid #2b50a1;
 
     .save-settings-info {
       .save-settings-title {
@@ -650,5 +650,290 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 5px;
+  }
+}
+
+.settings-page .setting-switch .form-check-input:not(:checked) {
+  background-color: #fff !important;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%232b50a1'/%3e%3c/svg%3e") !important;
+  border: 1px solid #2b50a1 !important;
+}
+
+.settings-page .setting-switch .form-check-input:not(:checked):hover {
+  border-color: #2b50a1 !important;
+}
+
+.settings-page .milk-analysis-options-card {
+  border: 1.5px solid #2b50a1;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+  box-shadow: 0 2px 8px rgba(43, 80, 161, 0.1);
+}
+
+.settings-page .scale-serial-settings-card {
+  border: 1.5px solid #2b50a1;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(43, 80, 161, 0.1);
+}
+
+.settings-page .scale-serial-settings-card > .card-header {
+  background: #edf3ff;
+  color: #2b50a1;
+  font-weight: 700;
+}
+
+.settings-page .scale-serial-settings-note {
+  display: block;
+  margin-top: 0.85rem;
+  color: #5f6368;
+}
+
+.settings-page .milk-analysis-options-card > .card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+@media screen and (min-width: 768px) {
+  .main-placeholder:has(.settings-page) {
+    overflow-y: hidden;
+  }
+
+  .settings-page {
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+
+    .settings-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .settings-main-card {
+      display: flex;
+      flex: 1 1 0;
+      flex-direction: column;
+      min-height: 0;
+
+      > .card-body {
+        flex: 1 1 auto;
+        min-height: 0;
+
+        > .row {
+          height: 100%;
+          min-height: 0;
+        }
+      }
+    }
+
+    .settings-header {
+      padding: 4px 12px;
+      font-size: 0.95rem;
+
+      .device-id-badge {
+        padding: 4px 7px;
+        font-size: 0.8rem;
+      }
+    }
+
+    .settings-sidebar {
+      .settings-nav {
+        padding: 4px 0;
+
+        .settings-nav-link {
+          padding: 7px 10px;
+          margin: 3px 10px;
+        }
+      }
+    }
+
+    .settings-content {
+      height: 100%;
+      min-height: 0;
+
+      .settings-tab-content {
+        height: 100%;
+        min-height: 0;
+
+        .settings-tab-pane {
+          height: 100%;
+          padding: 4px;
+
+          .tab-header,
+          .tab-header1 {
+            h5 {
+              font-size: 1rem;
+            }
+
+            p {
+              font-size: 0.78rem;
+              line-height: 1.1;
+            }
+          }
+
+          .settings-section {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+
+            .setting-switch-item {
+              min-height: 64px;
+              padding: 8px 12px;
+              margin-bottom: 0;
+
+              .setting-switch-content {
+                .setting-switch-icon {
+                  width: 34px;
+                  height: 34px;
+                  margin-right: 10px;
+                  font-size: 0.9rem;
+                }
+
+                .setting-switch-text {
+                  .setting-switch-label {
+                    margin-bottom: 1px;
+                    font-size: 0.9rem;
+                  }
+
+                  .setting-switch-description {
+                    font-size: 0.75rem;
+                    line-height: 1.1;
+                  }
+                }
+              }
+
+              .setting-switch {
+                .form-check-input {
+                  width: 2.25rem;
+                  height: 1.1rem;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    .milk-analyzer-card {
+      margin-bottom: 0 !important;
+      overflow: hidden;
+      border: 1px solid #aebfe0;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+      box-shadow: 0 2px 8px rgba(43, 80, 161, 0.12);
+
+      > .card-header {
+        padding: 0.35rem 0.7rem;
+        border: 0;
+        background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
+        color: #fff;
+        font-size: 0.9rem;
+      }
+
+      > .card-body {
+        padding: 0.65rem;
+        background: transparent;
+      }
+    }
+
+    .milk-analyzer-card .btn-group {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+
+    .milk-analyzer-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.2rem;
+      width: 100%;
+      min-width: 0;
+      min-height: 48px;
+      margin: 0;
+      padding: 0.2rem 0.15rem;
+      border: 1px solid #d1d5db;
+      border-radius: 10px !important;
+      background: #fff;
+      color: #344054;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+      font-size: 0.78rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      white-space: normal;
+      transition: all 0.2s ease;
+    }
+
+    .milk-analyzer-card .btn-check:not(:checked) + .milk-analyzer-btn {
+      border-color: #2b50a1;
+      background: #fff;
+      color: #2b50a1;
+      box-shadow: none;
+    }
+
+    .milk-analyzer-card .btn-check:not(:checked) + .milk-analyzer-btn:hover {
+      border-color: #2b50a1;
+      background: #f0f5ff;
+      color: #2b50a1;
+    }
+
+    .milk-analyzer-card .btn-check:checked + .milk-analyzer-btn {
+      border: 2px solid #183b7a !important;
+      background: #2b50a1 !important;
+      color: #fff !important;
+      box-shadow: 0 3px 10px rgba(43, 80, 161, 0.32);
+      transform: translateY(-1px);
+    }
+
+    .milk-analyzer-card .btn-check:focus-visible + .milk-analyzer-btn {
+      outline: 3px solid rgba(43, 80, 161, 0.25);
+      outline-offset: 2px;
+    }
+
+    .special-commission-section {
+      padding: 0.5rem;
+      margin-top: 0.5rem;
+
+      .form-label-modern {
+        margin-bottom: 0.35rem;
+      }
+    }
+
+    .form-control-modern {
+      padding: 6px 9px;
+      font-size: 0.95rem;
+    }
+
+    .save-settings-card {
+      flex: 0 0 auto;
+      margin-top: 0.5rem !important;
+
+      > .card-body {
+        padding: 0.65rem 0.85rem !important;
+      }
+
+      .save-settings-title {
+        margin-bottom: 4px;
+        font-size: 1rem;
+      }
+
+      .save-settings-description {
+        font-size: 0.8rem;
+        line-height: 1.2;
+      }
+
+      .save-settings-actions {
+        .save-button {
+          padding: 7px 12px;
+          font-size: 1.05rem;
+        }
+      }
+    }
   }
 }

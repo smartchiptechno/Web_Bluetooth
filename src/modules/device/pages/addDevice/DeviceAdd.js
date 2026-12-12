@@ -210,9 +210,12 @@ const DeviceAdd = () => {
                                         {/* Device ID Suffix */}
                                         <Col md={6}>
                                             <Form.Group>
-                                                <Form.Label className="form-label-modern">
+                                                <Form.Label className="form-label-modern device-id-label">
                                                     <FaDesktop className="me-2" />
-                                                    Device ID (4-digit suffix)
+                                                    <span className="device-id-label-text">
+                                                        <span>Device ID</span>
+                                                        <span className="device-id-suffix-hint">(4-digit suffix)</span>
+                                                    </span>
                                                 </Form.Label>
                                                 <Form.Control
                                                     type="text"
@@ -245,16 +248,26 @@ const DeviceAdd = () => {
                                                     <FaCircle className="me-2" />
                                                     Status
                                                 </Form.Label>
-                                                <Form.Select
-                                                    name="status"
-                                                    value={form.status}
-                                                    onChange={handleChange}
-                                                    className="form-control-modern"
-                                                >
-                                                    <option value="active">Active</option>
-                                                    <option value="deactive">Inactive</option>
-                                                </Form.Select>
-                                                <div className="mt-2">
+                                                <div className="device-status-options" role="radiogroup" aria-label="Device status">
+                                                    {[
+                                                        { value: "active", label: "Active" },
+                                                        { value: "deactive", label: "Inactive" },
+                                                    ].map((option) => (
+                                                        <Form.Check
+                                                            key={option.value}
+                                                            type="radio"
+                                                            id={`device-status-${option.value}`}
+                                                            name="status"
+                                                            value={option.value}
+                                                            label={option.label}
+                                                            checked={form.status === option.value}
+                                                            onChange={handleChange}
+                                                            disabled={saving}
+                                                            className={`device-status-option ${form.status === option.value ? "selected" : ""}`}
+                                                        />
+                                                    ))}
+                                                </div>
+                                                <div className="current-status mt-2">
                                                     Current Status: {getStatusBadge(form.status)}
                                                 </div>
                                             </Form.Group>

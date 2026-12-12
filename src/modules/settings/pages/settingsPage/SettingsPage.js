@@ -1,6 +1,21 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { Form, Row, Col, Container, Button, Spinner, Card, Nav, Tab, Badge, ButtonGroup, ToggleButton } from "react-bootstrap";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  Alert,
+  Form,
+  Row,
+  Col,
+  Container,
+  Button,
+  Spinner,
+  Card,
+  Nav,
+  Tab,
+  Badge,
+  ButtonGroup,
+  ToggleButton,
+  InputGroup,
+} from "react-bootstrap";
 import { PageTitle } from "../../../../shared/components/PageTitle/PageTitle";
 import { successToast, errorToast } from "../../../../shared/utils/appToaster";
 import "./SettingsPage.scss";
@@ -12,6 +27,40 @@ import {
   useEditDeviceMutation,
 } from "../../../device/store/deviceEndPoint";
 import { roles } from "../../../../shared/utils/appRoles";
+import {
+  disconnectSerialScale,
+  getStoredSerialScaleConfig,
+  isSerialScaleConnected,
+  isSerialScaleSupported,
+  normalizeWeighingScaleSettings,
+  pairBluetoothSerialScale,
+  setSerialScaleAccuracy,
+  setSerialScaleAutoConnect,
+  setSerialScaleSettings,
+  toDbWeighingScaleSettings,
+} from "../../../../shared/utils/serialScale";
+import {
+  isSerialAnalyzerSupported,
+  normalizeAnalyzerSettings,
+  pairBluetoothSerialAnalyzer,
+  toDbAnalyzerSettings,
+} from "../../../../shared/utils/serialAnalyzer";
+import {
+  BLUETOOTH_SPP_PRINTER_UUID,
+  connectBluetoothPrinter,
+  disconnectBluetoothPrinter,
+  getBluetoothPrinterState,
+  getStoredBluetoothDevices,
+  getStoredBluetoothPrinterKey,
+  isBluetoothPrinterSupported,
+  isBluetoothSppPrinterSupported,
+  isWebBluetoothPrinterSupported,
+  normalizeBluetoothPrinterSettings,
+  removeStoredBluetoothDevice,
+  saveSelectedBluetoothPrinter,
+  subscribeBluetoothPrinter,
+  toDbBluetoothPrinterSettings,
+} from "../../../../shared/utils/bluetoothPrinter";
 import {
   FaServer,
   FaCog,
@@ -29,30 +78,66 @@ import {
   FaLayerGroup,
   FaSave,
   FaBuilding,
-  FaDesktop
+  FaDesktop,
+  FaBluetooth,
+  FaPrint,
+  FaTrashAlt,
 } from "react-icons/fa";
 
 const SettingsPage = () => {
   const userType = UserTypeHook();
   const userInfo = useSelector((state) => state.userInfoSlice.userInfo);
   const location = useLocation();
+  const navigate = useNavigate();
   const isDairy = userType === roles.DAIRY;
   const isDevice = userType === roles.DEVICE;
-  const navigate = useNavigate();
   const deviceid = userInfo?.deviceid;
   const dairyCode = userInfo?.dairyCode;
 
-  // Get pre-selected device from navigation state
+  // Get pre-selected device and redirect context from navigation state
   const preSelectedDevice = location.state?.selectedDeviceId;
+  const returnTo = location.state?.returnTo;
+  const scaleRedirectReason = location.state?.reason;
+  const scaleSavedName = location.state?.savedScaleName;
+  const requestedTab = location.state?.activeTab;
+  const [activeTab, setActiveTab] = useState(requestedTab || "general");
   // Remove preSelectedDairy logic, always use dairyCode for Dairy users
 
-  const [selectedDairyCode, setSelectedDairyCode] = useState(isDairy ? dairyCode : "");
+  const [selectedDairyCode, setSelectedDairyCode] = useState(
+    isDairy ? dairyCode : "",
+  );
   const [selectedDeviceId, setSelectedDeviceId] = useState(
-    preSelectedDevice || (isDevice ? deviceid : "")
+    preSelectedDevice || (isDevice ? deviceid : ""),
   );
   const [originalSettings, setOriginalSettings] = useState({});
   const [settings, setSettings] = useState({});
+  const [originalScaleSerialSettings, setOriginalScaleSerialSettings] =
+    useState(() => normalizeWeighingScaleSettings());
   const [analyzerMode, setAnalyzerMode] = useState("AUTO");
+  const [scaleSerialSettings, setScaleSerialSettingsState] = useState(() =>
+    normalizeWeighingScaleSettings(),
+  );
+  const [storedScaleConfig, setStoredScaleConfig] = useState(() =>
+    getStoredSerialScaleConfig(),
+  );
+  const [isPairingScale, setIsPairingScale] = useState(false);
+  const [originalAnalyzerSerialSettings, setOriginalAnalyzerSerialSettings] =
+    useState(() => normalizeAnalyzerSettings());
+  const [analyzerSerialSettings, setAnalyzerSerialSettingsState] = useState(
+    () => normalizeAnalyzerSettings(),
+  );
+  const [isPairingAnalyzer, setIsPairingAnalyzer] = useState(false);
+  const [printerState, setPrinterState] = useState(() =>
+    getBluetoothPrinterState(),
+  );
+  const [originalPrinterSettings, setOriginalPrinterSettings] = useState(() =>
+    normalizeBluetoothPrinterSettings(),
+  );
+  const [printerSettings, setPrinterSettings] = useState(() =>
+    normalizeBluetoothPrinterSettings(),
+  );
+  const [classicPrinterName, setClassicPrinterName] = useState("Amigos 2-inch");
+  const [isPairingPrinter, setIsPairingPrinter] = useState(false);
 
   const idToFetch = isDevice ? deviceid : selectedDeviceId;
   const { data: dairyDevices = [] } = useGetDeviceByCodeQuery(dairyCode, {
@@ -82,59 +167,276 @@ const SettingsPage = () => {
   };
 
   useEffect(() => {
-    if (deviceData && deviceData.serverSettings) {
-      const server = deviceData.serverSettings;
-      const mapped = {
-        serverControl: server.serverControl === "Y",
-        weightMode: server.weightMode === "1" ? "AUTO" : "MANUAL",
-        fatMode: server.fatMode === "1" ? "AUTO" : "MANUAL",
-        analyzer:
-          server.analyzer === "U"
-            ? "EKO Ultra"
-            : server.analyzer === "P"
-              ? "Ultra Pro"
-              : server.analyzer === "L"
-                ? "Lacto Scan"
-                : server.analyzer === "K"
-                  ? "Ksheera"
-                  : server.analyzer === "E"
-                    ? "Essae"
-                    : "Milk Tester",
-        useCowSnf: server.useCowSnf === "Y",
-        useBufSnf: server.useBufSnf === "Y",
-        highFatAccept: server.highFatAccept === "Y",
-        lowFatAccept: server.lowFatAccept === "Y",
-        dpuMemberList: server.dpuMemberList === "Y",
-        dpuRateTables: server.dpuRateTables === "Y",
-        dpuCollectionModeControl: server.dpuCollectionModeControl === "Y",
-        autoTransfer: server.autoTransfer === "Y",
-        autoShiftClose: server.autoShiftClose === "Y",
-        mixedMilk: server.mixedMilk === "Y",
-        machineLock: server.machineLock === "Y",
-        commissionType: server.commissionType === "Y",
-        normalCommission: server.normalCommission || "00.00",
-        specialCommission: Array.isArray(server.specialCommission)
-          ? [...server.specialCommission, ...Array(9).fill("00.00")].slice(0, 9)
-          : Array(9).fill(server.specialCommission || "00.00"),
-        clrBasedTable: server.clrBasedTable === "Y",
-      };
-      console.log("sudha2", server.clrBasedTable)
-      setSettings(mapped);
-      setOriginalSettings(mapped);
-      setAnalyzerMode("AUTO"); // default to AUTO on load
-    }
+    if (!deviceData) return;
+
+    const server = deviceData.serverSettings || {};
+    const mapped = {
+      serverControl: server.serverControl === "Y",
+      weightMode: server.weightMode === "1" ? "AUTO" : "MANUAL",
+      fatMode: server.fatMode === "1" ? "AUTO" : "MANUAL",
+      analyzer:
+        server.analyzer === "U"
+          ? "EKO Ultra"
+          : server.analyzer === "P"
+            ? "Ultra Pro"
+            : server.analyzer === "L"
+              ? "Lacto Scan"
+              : server.analyzer === "K"
+                ? "Ksheera"
+                : server.analyzer === "E"
+                  ? "Essae"
+                  : "Milk Tester",
+      useCowSnf: server.useCowSnf === "Y",
+      useBufSnf: server.useBufSnf === "Y",
+      highFatAccept: server.highFatAccept === "Y",
+      lowFatAccept: server.lowFatAccept === "Y",
+      dpuMemberList: server.dpuMemberList === "Y",
+      dpuRateTables: server.dpuRateTables === "Y",
+      dpuCollectionModeControl: server.dpuCollectionModeControl === "Y",
+      autoTransfer: server.autoTransfer === "Y",
+      autoShiftClose: server.autoShiftClose === "Y",
+      mixedMilk: server.mixedMilk === "Y",
+      machineLock: server.machineLock === "Y",
+      commissionType: server.commissionType === "Y",
+      normalCommission: server.normalCommission || "00.00",
+      specialCommission: Array.isArray(server.specialCommission)
+        ? [...server.specialCommission, ...Array(9).fill("00.00")].slice(0, 9)
+        : Array(9).fill(server.specialCommission || "00.00"),
+      clrBasedTable: server.clrBasedTable === "Y",
+    };
+    setSettings(mapped);
+    setOriginalSettings(mapped);
+    const savedScaleSettings = normalizeWeighingScaleSettings(
+      deviceData.weighingScaleSettings,
+    );
+    setScaleSerialSettingsState(savedScaleSettings);
+    setOriginalScaleSerialSettings(savedScaleSettings);
+    const savedAnalyzerSettings = normalizeAnalyzerSettings(
+      deviceData.analyzerSettings,
+    );
+    setAnalyzerSerialSettingsState(savedAnalyzerSettings);
+    setOriginalAnalyzerSerialSettings(savedAnalyzerSettings);
+    const savedPrinterSettings = normalizeBluetoothPrinterSettings(
+      deviceData.bluetoothPrinterSettings,
+      getStoredBluetoothDevices(),
+    );
+    setPrinterSettings(savedPrinterSettings);
+    setOriginalPrinterSettings(savedPrinterSettings);
+    setAnalyzerMode("AUTO"); // default to AUTO on load
   }, [deviceData]);
 
-  // Handle pre-selected device from devices page
   useEffect(() => {
-    if (preSelectedDevice) {
+    const unsubscribe = subscribeBluetoothPrinter((nextState) => {
+      setPrinterState(nextState);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Handle pre-selected device and target tab from navigation state
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
+
+  useEffect(() => {
+    if (preSelectedDevice && !returnTo) {
       // Show success message when coming from devices page
       successToast(`Device ${preSelectedDevice} selected for configuration`);
     }
-  }, [preSelectedDevice]);
+  }, [preSelectedDevice, returnTo]);
 
   const handleChange = (field, value) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleScaleSerialSettingChange = (field, value) => {
+    const nextSettings = { ...scaleSerialSettings, [field]: value };
+    setScaleSerialSettingsState(normalizeWeighingScaleSettings(nextSettings));
+  };
+
+  const handlePairBluetoothScale = async () => {
+    setIsPairingScale(true);
+    try {
+      if (isSerialScaleConnected()) {
+        await disconnectSerialScale();
+      }
+      const paired = await pairBluetoothSerialScale({
+        ...scaleSerialSettings,
+        scaleName: scaleSerialSettings.selectedScale || "HC-05",
+      });
+      setStoredScaleConfig(getStoredSerialScaleConfig());
+      setScaleSerialSettingsState((prev) =>
+        normalizeWeighingScaleSettings({
+          ...prev,
+          selectedScale: paired.scaleName,
+        }),
+      );
+      successToast(
+        `Paired Bluetooth scale (${paired.scaleName}). Click Save Settings to update DB.`,
+      );
+    } catch (err) {
+      errorToast(
+        err.message || "Could not pair HC-05 Bluetooth weighing scale",
+      );
+    } finally {
+      setIsPairingScale(false);
+    }
+  };
+
+  const handleAnalyzerSerialSettingChange = (field, value) => {
+    const nextSettings = { ...analyzerSerialSettings, [field]: value };
+    setAnalyzerSerialSettingsState(normalizeAnalyzerSettings(nextSettings));
+  };
+
+  const handlePairBluetoothAnalyzer = async () => {
+    setIsPairingAnalyzer(true);
+    try {
+      const paired = await pairBluetoothSerialAnalyzer({
+        ...analyzerSerialSettings,
+        analyzerName: analyzerSerialSettings.selectedAnalyzer || "HC-05",
+      });
+      setAnalyzerSerialSettingsState((prev) =>
+        normalizeAnalyzerSettings({
+          ...prev,
+          selectedAnalyzer: paired.analyzerName,
+        }),
+      );
+      successToast(
+        `Paired Bluetooth analyzer (${paired.analyzerName}). Click Save Settings to update DB.`,
+      );
+    } catch (err) {
+      errorToast(
+        err.message || "Could not pair Bluetooth milk analyzer",
+      );
+    } finally {
+      setIsPairingAnalyzer(false);
+    }
+  };
+
+  const handlePrinterSettingChange = (field, value) => {
+    setPrinterSettings((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSelectPairedPrinter = (selectedKey) => {
+    if (!selectedKey) {
+      setPrinterSettings((prev) => ({
+        ...prev,
+        selectedPrinter: "",
+        deviceId: "",
+        serviceUuid: null,
+      }));
+      return;
+    }
+
+    const matched = printerState.storedDevices.find(
+      (item) => getStoredBluetoothPrinterKey(item) === selectedKey,
+    );
+    if (matched) {
+      setPrinterSettings({
+        selectedPrinter: matched.name || matched.rawName || selectedKey,
+        deviceId: matched.id || "",
+        serviceUuid: matched.serviceUuid ?? null,
+        autoConnect: matched.autoConnect !== false,
+      });
+    } else {
+      setPrinterSettings((prev) => ({
+        ...prev,
+        selectedPrinter: selectedKey,
+        deviceId: "",
+      }));
+    }
+  };
+
+  const applyPairedPrinterState = (name, fallbackUuid = null) => {
+    const nextState = getBluetoothPrinterState();
+    setPrinterState(nextState);
+    const latestStored =
+      nextState.storedDevices.find(
+        (item) =>
+          (nextState.deviceId && item.id === nextState.deviceId) ||
+          item.name === name,
+      ) || nextState.storedDevices[0];
+    setPrinterSettings({
+      selectedPrinter: latestStored?.name || name || "Bluetooth Printer",
+      deviceId: latestStored?.id || nextState.deviceId || "",
+      serviceUuid: latestStored?.serviceUuid ?? fallbackUuid,
+      autoConnect:
+        typeof latestStored?.autoConnect === "boolean"
+          ? latestStored.autoConnect
+          : printerSettings.autoConnect,
+    });
+    successToast(
+      `Paired Bluetooth printer (${name}). Click Save Settings to save.`,
+    );
+  };
+
+  const handlePairBluetoothPrinter = async () => {
+    setIsPairingPrinter(true);
+    try {
+      const name = await connectBluetoothPrinter({
+        autoConnect: printerSettings.autoConnect,
+      });
+      applyPairedPrinterState(name, null);
+    } catch (err) {
+      errorToast(err.message || "Could not pair Bluetooth printer");
+    } finally {
+      setIsPairingPrinter(false);
+    }
+  };
+
+  const handlePairClassicBluetoothPrinter = async () => {
+    setIsPairingPrinter(true);
+    try {
+      const preferredName =
+        classicPrinterName.trim() || "Amigos Bluetooth Printer";
+      const name = await connectBluetoothPrinter({
+        transport: "spp",
+        serviceUuid: BLUETOOTH_SPP_PRINTER_UUID,
+        deviceName: preferredName,
+        forcePicker: true,
+        autoConnect: printerSettings.autoConnect,
+      });
+      applyPairedPrinterState(name, BLUETOOTH_SPP_PRINTER_UUID);
+    } catch (err) {
+      errorToast(err.message || "Could not pair Classic Bluetooth printer");
+    } finally {
+      setIsPairingPrinter(false);
+    }
+  };
+
+  const handleForgetPairedPrinter = async (savedDevice) => {
+    setIsPairingPrinter(true);
+    try {
+      const key = getStoredBluetoothPrinterKey(savedDevice);
+      await removeStoredBluetoothDevice(key);
+      const nextState = getBluetoothPrinterState();
+      setPrinterState(nextState);
+      if (
+        (printerSettings.deviceId &&
+          printerSettings.deviceId === savedDevice.id) ||
+        printerSettings.selectedPrinter === savedDevice.name
+      ) {
+        const nextPrimary = nextState.storedDevices[0];
+        setPrinterSettings(
+          nextPrimary
+            ? normalizeBluetoothPrinterSettings(null, nextState.storedDevices)
+            : {
+                selectedPrinter: "",
+                deviceId: "",
+                serviceUuid: null,
+                autoConnect: true,
+              },
+        );
+      }
+      successToast(`Removed paired printer: ${savedDevice.name}`);
+    } catch (err) {
+      errorToast(err.message || "Could not remove paired Bluetooth printer");
+    } finally {
+      setIsPairingPrinter(false);
+    }
   };
 
   const handleSpecialCommissionChange = (index, value) => {
@@ -149,16 +451,31 @@ const SettingsPage = () => {
     return JSON.stringify(a) === JSON.stringify(b);
   };
 
+  const hasUnsavedChanges =
+    !areSettingsEqual(settings, originalSettings) ||
+    !areSettingsEqual(scaleSerialSettings, originalScaleSerialSettings) ||
+    !areSettingsEqual(analyzerSerialSettings, originalAnalyzerSerialSettings) ||
+    !areSettingsEqual(printerSettings, originalPrinterSettings);
+
   const handleSave = async () => {
-    const hasInvalidSpecial = settings.specialCommission.some(
-      (val) => !isValidCommission(val)
+    const specialCommissions = settings.specialCommission || [];
+    const hasInvalidSpecial = specialCommissions.some(
+      (val) => !isValidCommission(val),
     );
     if (!isValidCommission(settings.normalCommission) || hasInvalidSpecial) {
       return errorToast(
-        "Please enter valid commission values (00.00 to 99.99)"
+        "Please enter valid commission values (00.00 to 99.99)",
       );
     }
-    console.log("sudha", settings.clrBasedTable)
+
+    const normalizedScaleSettings =
+      normalizeWeighingScaleSettings(scaleSerialSettings);
+    const dbScaleSettings = toDbWeighingScaleSettings(normalizedScaleSettings);
+    const normalizedAnalyzerSettings = normalizeAnalyzerSettings(
+      analyzerSerialSettings,
+    );
+    const dbAnalyzerSettings = toDbAnalyzerSettings(normalizedAnalyzerSettings);
+    const dbPrinterSettings = toDbBluetoothPrinterSettings(printerSettings);
 
     const payload = {
       serverSettings: {
@@ -190,24 +507,128 @@ const SettingsPage = () => {
         machineLock: settings.machineLock ? "Y" : "N",
         commissionType: settings.commissionType ? "Y" : "N",
         normalCommission: formatCommission(settings.normalCommission),
-        specialCommission: settings.specialCommission
+        specialCommission: specialCommissions
           .filter((val) => val.trim() !== "")
           .map(formatCommission),
         clrBasedTable: settings.clrBasedTable ? "Y" : "N",
       },
+      weighingScaleSettings: dbScaleSettings,
+      analyzerSettings: dbAnalyzerSettings,
+      bluetoothPrinterSettings: dbPrinterSettings,
     };
 
     try {
-      await editDevice({ id: idToFetch, ...payload }).unwrap();
+      const response = await editDevice({ id: idToFetch, ...payload }).unwrap();
+      const returnedScaleSettings =
+        response?.device?.weighingScaleSettings ||
+        response?.weighingScaleSettings;
+
+      if (response?.device && returnedScaleSettings === undefined) {
+        errorToast(
+          "Device settings saved, but the backend did not persist weighing scale settings.",
+        );
+        return;
+      }
+
+      if (returnedScaleSettings && typeof returnedScaleSettings === "object") {
+        const missingKeys = Object.keys(dbScaleSettings).filter(
+          (key) => returnedScaleSettings[key] === undefined,
+        );
+        if (missingKeys.length > 0) {
+          errorToast(
+            `Backend did not save weighing scale fields: ${missingKeys.join(", ")}`,
+          );
+          return;
+        }
+      }
+
+      const returnedAnalyzerSettings =
+        response?.device?.analyzerSettings || response?.analyzerSettings;
+      if (
+        returnedAnalyzerSettings &&
+        typeof returnedAnalyzerSettings === "object"
+      ) {
+        const missingAnalyzerKeys = Object.keys(dbAnalyzerSettings).filter(
+          (key) => returnedAnalyzerSettings[key] === undefined,
+        );
+        if (missingAnalyzerKeys.length > 0) {
+          errorToast(
+            `Backend did not save analyzer fields: ${missingAnalyzerKeys.join(", ")}`,
+          );
+          return;
+        }
+      }
+
+      const persistedScaleSettings = normalizeWeighingScaleSettings(
+        returnedScaleSettings || normalizedScaleSettings,
+      );
+      const persistedAnalyzerSettings = normalizeAnalyzerSettings(
+        returnedAnalyzerSettings || normalizedAnalyzerSettings,
+      );
+      const returnedPrinterSettings =
+        response?.device?.bluetoothPrinterSettings ||
+        response?.bluetoothPrinterSettings;
+      const persistedPrinterSettings = normalizeBluetoothPrinterSettings(
+        returnedPrinterSettings || dbPrinterSettings,
+        getStoredBluetoothDevices(),
+      );
+      saveSelectedBluetoothPrinter(persistedPrinterSettings);
+      setPrinterState(getBluetoothPrinterState());
+      setOriginalPrinterSettings(persistedPrinterSettings);
+      setPrinterSettings(persistedPrinterSettings);
+      setOriginalSettings(settings);
+      setScaleSerialSettingsState(persistedScaleSettings);
+      setOriginalScaleSerialSettings(persistedScaleSettings);
+      setSerialScaleSettings(persistedScaleSettings);
+      setSerialScaleAccuracy(persistedScaleSettings.accuracyMl);
+      setSerialScaleAutoConnect(persistedScaleSettings.autoConnect);
+      setStoredScaleConfig(getStoredSerialScaleConfig());
+      setAnalyzerSerialSettingsState(persistedAnalyzerSettings);
+      setOriginalAnalyzerSerialSettings(persistedAnalyzerSettings);
       successToast("Settings saved successfully!");
-      navigate("/dashboard");
       refetch();
+      if (returnTo) {
+        if (location.state?.activeTab === "bluetooth-printer") {
+          if (persistedPrinterSettings.selectedPrinter) {
+            navigate(returnTo, {
+              state: {
+                selectedDeviceId: idToFetch,
+                fromPrinterSetup: true,
+              },
+            });
+          } else {
+            errorToast(
+              "Please pair or select a Bluetooth printer before returning to Collection.",
+            );
+          }
+        } else if (persistedScaleSettings.selectedScale) {
+          navigate(returnTo, {
+            state: {
+              selectedDeviceId: idToFetch,
+              fromScaleSetup: true,
+            },
+          });
+        } else {
+          errorToast(
+            "Please pair or select a weighing scale before returning to Collection.",
+          );
+        }
+      }
     } catch (err) {
       console.error("Error saving settings:", err);
+      errorToast(
+        err?.data?.error || err?.message || "Could not save device settings",
+      );
     }
   };
 
-  const SwitchControl = ({ label, checked, onChange, icon: Icon, description }) => (
+  const SwitchControl = ({
+    label,
+    checked,
+    onChange,
+    icon: Icon,
+    description,
+  }) => (
     <div className="setting-switch-item">
       <div className="setting-switch-content">
         <div className="setting-switch-icon">
@@ -215,7 +636,9 @@ const SettingsPage = () => {
         </div>
         <div className="setting-switch-text">
           <div className="setting-switch-label">{label}</div>
-          {description && <div className="setting-switch-description">{description}</div>}
+          {description && (
+            <div className="setting-switch-description">{description}</div>
+          )}
         </div>
       </div>
       <Form.Check
@@ -295,7 +718,9 @@ const SettingsPage = () => {
               <div className="d-flex align-items-center justify-content-between">
                 <div className="d-flex align-items-center">
                   <FaCog className="me-1" />
-                  <span style={{fontSize:'1.2em',fontWeight:'700'}}>Device Configuration</span>
+                  <span style={{ fontSize: "1.2em", fontWeight: "700" }}>
+                    Device Configuration
+                  </span>
                 </div>
                 <div className="d-flex align-items-center">
                   {selectedDeviceId && (
@@ -306,7 +731,7 @@ const SettingsPage = () => {
                   {selectedDeviceId && isDairy && (
                     <Badge
                       className="device-id-badge change-device-badge"
-                      style={{ cursor: 'pointer' }}
+                      style={{ cursor: "pointer" }}
                       onClick={() => setSelectedDeviceId("")}
                     >
                       <FaDesktop className="me-1" />
@@ -316,27 +741,66 @@ const SettingsPage = () => {
                 </div>
               </div>
             </Card.Header>
-      
 
-
-
-            <Card.Body className="p-0"
-            style={{  background: 'linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)',
-            }}>
-              <Tab.Container id="settings-tabs" defaultActiveKey="general">
+            <Card.Body
+              className="p-0"
+              style={{
+                background: "linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)",
+              }}
+            >
+              <Tab.Container
+                id="settings-tabs"
+                activeKey={activeTab}
+                onSelect={(key) => {
+                  if (key) setActiveTab(key);
+                }}
+              >
                 <Row className="g-0">
                   <Col md={3} className="settings-sidebar">
                     <Nav variant="pills" className="flex-column settings-nav">
                       <Nav.Item>
-                        <Nav.Link eventKey="general" className="settings-nav-link">
+                        <Nav.Link
+                          eventKey="general"
+                          className="settings-nav-link"
+                        >
                           <FaCog className="me-2" />
                           General Settings
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
-                        <Nav.Link eventKey="milk-analysis" className="settings-nav-link">
+                        <Nav.Link
+                          eventKey="analyzer-settings"
+                          className="settings-nav-link"
+                        >
                           <FaTint className="me-2" />
                           Milk Analysis
+                        </Nav.Link>
+                      </Nav.Item>
+                      <Nav.Item>
+                        <Nav.Link
+                          eventKey="weighing-scale"
+                          className="settings-nav-link"
+                        >
+                          <FaWeightHanging className="me-2" />
+                          Weighing Scale
+                        </Nav.Link>
+                      </Nav.Item>
+                      <Nav.Item>
+                        <Nav.Link
+                          eventKey="milk-analyzer"
+                          className="settings-nav-link"
+                        >
+                          <FaChartLine className="me-2" />
+                          Milk Analyzer
+                        </Nav.Link>
+                      </Nav.Item>
+                      <Nav.Item>
+                        <Nav.Link
+                          eventKey="bluetooth-printer"
+                          className="settings-nav-link"
+                        >
+                          <FaPrint className="me-2" />
+                          Bluetooth Printer
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
@@ -346,19 +810,28 @@ const SettingsPage = () => {
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
-                        <Nav.Link eventKey="automation" className="settings-nav-link">
+                        <Nav.Link
+                          eventKey="automation"
+                          className="settings-nav-link"
+                        >
                           <FaSync className="me-2" />
                           Automation
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
-                        <Nav.Link eventKey="commission" className="settings-nav-link">
+                        <Nav.Link
+                          eventKey="commission"
+                          className="settings-nav-link"
+                        >
                           <FaCalculator className="me-2" />
                           Commission
                         </Nav.Link>
                       </Nav.Item>
                       <Nav.Item>
-                        <Nav.Link eventKey="security" className="settings-nav-link">
+                        <Nav.Link
+                          eventKey="security"
+                          className="settings-nav-link"
+                        >
                           <FaShieldAlt className="me-2" />
                           Security
                         </Nav.Link>
@@ -369,23 +842,35 @@ const SettingsPage = () => {
                   <Col md={9} className="settings-content">
                     <Tab.Content className="settings-tab-content">
                       {/* General Settings Tab */}
-                      <Tab.Pane eventKey="general" className="settings-tab-pane">
+                      <Tab.Pane
+                        eventKey="general"
+                        className="settings-tab-pane"
+                      >
                         <div className="tab-header">
-                          <h5 style={{margin:'0px'}}><FaCog className="me-2" />General Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure basic device settings and controls</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaCog className="me-2" />
+                            General Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure basic device settings and controls
+                          </p>
                         </div>
                         <div className="settings-section">
                           <SwitchControl
                             label="Server Control"
                             checked={settings.serverControl}
-                            onChange={(e) => handleChange("serverControl", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("serverControl", e.target.checked)
+                            }
                             icon={FaServer}
                             description="Enable server-based control for this device"
                           />
                           <SwitchControl
                             label="Machine Lock"
                             checked={settings.machineLock}
-                            onChange={(e) => handleChange("machineLock", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("machineLock", e.target.checked)
+                            }
                             icon={FaLock}
                             description="Lock the machine to prevent unauthorized access"
                           />
@@ -400,10 +885,18 @@ const SettingsPage = () => {
                       </Tab.Pane>
 
                       {/* Milk Analysis Tab */}
-                      <Tab.Pane eventKey="milk-analysis" className="settings-tab-pane">
+                      <Tab.Pane
+                        eventKey="analyzer-settings"
+                        className="settings-tab-pane"
+                      >
                         <div className="tab-header">
-                          <h5 style={{margin:'0px'}}><FaTint className="me-2" />Milk Analysis Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure milk analysis parameters and modes</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaTint className="me-2" />
+                            Milk Analysis Settings
+                          </h5>
+                          <p style={{ marginLeft: "26px" }}>
+                            Configure milk analysis parameters and modes
+                          </p>
                         </div>
                         <div className="settings-section">
                           {/* 1. Milk Analyzer - Card UI */}
@@ -415,22 +908,54 @@ const SettingsPage = () => {
                             <Card.Body>
                               <ButtonGroup className="w-100">
                                 {[
-                                  { value: "EKO Ultra", label: "EKO Ultra", icon: <FaChartLine /> },
-                                  { value: "Ultra Pro", label: "Ultra Pro", icon: <FaChartLine /> },
-                                  { value: "Lacto Scan", label: "Lacto Scan", icon: <FaChartLine /> },
-                                  { value: "Ksheera", label: "Ksheera", icon: <FaChartLine /> },
-                                  { value: "Essae", label: "Essae", icon: <FaChartLine /> },
-                                  { value: "Milk Tester", label: "Milk Tester", icon: <FaChartLine /> },
+                                  {
+                                    value: "EKO Ultra",
+                                    label: "EKO Ultra",
+                                    icon: <FaChartLine />,
+                                  },
+                                  {
+                                    value: "Ultra Pro",
+                                    label: "Ultra Pro",
+                                    icon: <FaChartLine />,
+                                  },
+                                  {
+                                    value: "Lacto Scan",
+                                    label: "Lacto Scan",
+                                    icon: <FaChartLine />,
+                                  },
+                                  {
+                                    value: "Ksheera",
+                                    label: "Ksheera",
+                                    icon: <FaChartLine />,
+                                  },
+                                  {
+                                    value: "Essae",
+                                    label: "Essae",
+                                    icon: <FaChartLine />,
+                                  },
+                                  {
+                                    value: "Milk Tester",
+                                    label: "Milk Tester",
+                                    icon: <FaChartLine />,
+                                  },
                                 ].map((analyzer, idx) => (
                                   <ToggleButton
                                     key={analyzer.value}
                                     id={`milk-analyzer-${idx}`}
                                     type="radio"
-                                    variant={settings.analyzer === analyzer.value ? "primary" : "outline-primary"}
+                                    variant={
+                                      settings.analyzer === analyzer.value
+                                        ? "primary"
+                                        : "outline-primary"
+                                    }
                                     name="milk-analyzer"
                                     value={analyzer.value}
-                                    checked={settings.analyzer === analyzer.value}
-                                    onChange={() => handleChange("analyzer", analyzer.value)}
+                                    checked={
+                                      settings.analyzer === analyzer.value
+                                    }
+                                    onChange={() =>
+                                      handleChange("analyzer", analyzer.value)
+                                    }
                                     className="milk-analyzer-btn"
                                   >
                                     {analyzer.icon} {analyzer.label}
@@ -440,116 +965,947 @@ const SettingsPage = () => {
                             </Card.Body>
                           </Card>
                           {/* 2. Weight Mode & Analyzer Mode (side by side) */}
-                          <Row>
-                            <Col md={6}>
-                              <SwitchControl
-                                label={`Weight Mode (${settings.weightMode === "AUTO" ? "AUTO" : "MANUAL"})`}
-                                checked={settings.weightMode === "AUTO"}
-                                onChange={(e) => handleChange("weightMode", e.target.checked ? "AUTO" : "MANUAL")}
-                                icon={FaWeightHanging}
-                                description="Toggle between AUTO and MANUAL weight mode"
-                              />
-                            </Col>
-                            <Col md={6}>
-                              <SwitchControl
-                                label={`Analyzer Mode (${settings.fatMode === "AUTO" ? "AUTO" : "MANUAL"})`}
-                                checked={settings.fatMode === "AUTO"}
-                                onChange={(e) => handleChange("fatMode", e.target.checked ? "AUTO" : "MANUAL")}
-                                icon={FaChartLine}
-                                description="Toggle between AUTO and MANUAL analyzer mode"
-                              />
-                            </Col>
-                          </Row>
-                          {/* 3. CLR Based Table & Mixed Milk (side by side) */}
-                          <Row>
-                            <Col md={6}>
-                              <SwitchControl
-                                label="CLR Based Table"
-                                checked={settings.clrBasedTable}
-                                onChange={(e) => handleChange("clrBasedTable", e.target.checked)}
-                                icon={FaTable}
-                                description="Enable CLR based rate table for milk analysis"
-                              />
-                            </Col>
-                            <Col md={6}>
-                              <SwitchControl
-                                label="Mixed Milk"
-                                checked={settings.mixedMilk}
-                                onChange={(e) => handleChange("mixedMilk", e.target.checked)}
-                                icon={FaLayerGroup}
-                                description="Allow processing of mixed milk types"
-                              />
-                            </Col>
-                          </Row>
-                          <Row>
-                            <Col md={6}>
-                              <SwitchControl
-                                label={settings.clrBasedTable ? "Use Cow CLR" : "Use Cow SNF"}
-                                checked={settings.useCowSnf}
-                                onChange={(e) => handleChange("useCowSnf", e.target.checked)}
-                                icon={FaTint}
-                                description={settings.clrBasedTable ? "Enable CLR calculation for cow milk" : "Enable SNF calculation for cow milk"}
-                              />
-                            </Col>
-                            <Col md={6}>
-                              <SwitchControl
-                                label={settings.clrBasedTable ? "Use Buf CLR" : "Use Buf SNF"}
-                                checked={settings.useBufSnf}
-                                onChange={(e) => handleChange("useBufSnf", e.target.checked)}
-                                icon={FaTint}
-                                description={settings.clrBasedTable ? "Enable CLR calculation for buffalo milk" : "Enable SNF calculation for buffalo milk"}
-                              />
-                            </Col>
-                          </Row>
-                          <Row>
-                            <Col md={6}>
-                              <SwitchControl
-                                label="High FAT Accept"
-                                checked={settings.highFatAccept}
-                                onChange={(e) => handleChange("highFatAccept", e.target.checked)}
-                                icon={FaTint}
-                                description="Accept milk with high fat content"
-                              />
-                            </Col>
-                            <Col md={6}>
-                              <SwitchControl
-                                label="Low FAT Accept"
-                                checked={settings.lowFatAccept}
-                                onChange={(e) => handleChange("lowFatAccept", e.target.checked)}
-                                icon={FaTint}
-                                description="Accept milk with low fat content"
-                              />
-                            </Col>
+                          <Card className="milk-analysis-options-card">
+                            <Card.Body>
+                              <Row>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label={`Weight Mode (${settings.weightMode === "AUTO" ? "AUTO" : "MANUAL"})`}
+                                    checked={settings.weightMode === "AUTO"}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "weightMode",
+                                        e.target.checked ? "AUTO" : "MANUAL",
+                                      )
+                                    }
+                                    icon={FaWeightHanging}
+                                    description="Toggle between AUTO and MANUAL weight mode"
+                                  />
+                                </Col>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label={`Analyzer Mode (${settings.fatMode === "AUTO" ? "AUTO" : "MANUAL"})`}
+                                    checked={settings.fatMode === "AUTO"}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "fatMode",
+                                        e.target.checked ? "AUTO" : "MANUAL",
+                                      )
+                                    }
+                                    icon={FaChartLine}
+                                    description="Toggle between AUTO and MANUAL analyzer mode"
+                                  />
+                                </Col>
+                              </Row>
+                              {/* 3. CLR Based Table & Mixed Milk (side by side) */}
+                              <Row>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label="CLR Based Table"
+                                    checked={settings.clrBasedTable}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "clrBasedTable",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaTable}
+                                    description="Enable CLR based rate table for milk analysis"
+                                  />
+                                </Col>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label="Mixed Milk"
+                                    checked={settings.mixedMilk}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "mixedMilk",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaLayerGroup}
+                                    description="Allow processing of mixed milk types"
+                                  />
+                                </Col>
+                              </Row>
+                              <Row>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label={
+                                      settings.clrBasedTable
+                                        ? "Use Cow CLR"
+                                        : "Use Cow SNF"
+                                    }
+                                    checked={settings.useCowSnf}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "useCowSnf",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaTint}
+                                    description={
+                                      settings.clrBasedTable
+                                        ? "Enable CLR calculation for cow milk"
+                                        : "Enable SNF calculation for cow milk"
+                                    }
+                                  />
+                                </Col>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label={
+                                      settings.clrBasedTable
+                                        ? "Use Buf CLR"
+                                        : "Use Buf SNF"
+                                    }
+                                    checked={settings.useBufSnf}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "useBufSnf",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaTint}
+                                    description={
+                                      settings.clrBasedTable
+                                        ? "Enable CLR calculation for buffalo milk"
+                                        : "Enable SNF calculation for buffalo milk"
+                                    }
+                                  />
+                                </Col>
+                              </Row>
+                              <Row>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label="High FAT Accept"
+                                    checked={settings.highFatAccept}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "highFatAccept",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaTint}
+                                    description="Accept milk with high fat content"
+                                  />
+                                </Col>
+                                <Col md={6}>
+                                  <SwitchControl
+                                    label="Low FAT Accept"
+                                    checked={settings.lowFatAccept}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        "lowFatAccept",
+                                        e.target.checked,
+                                      )
+                                    }
+                                    icon={FaTint}
+                                    description="Accept milk with low fat content"
+                                  />
+                                </Col>
+                              </Row>
+                            </Card.Body>
+                          </Card>
+                        </div>
+                      </Tab.Pane>
 
-                          </Row>
+                      {/* Weighing Scale Tab */}
+                      <Tab.Pane
+                        eventKey="weighing-scale"
+                        className="settings-tab-pane"
+                      >
+                        <div className="tab-header">
+                          <h5 style={{ margin: "0px" }}>
+                            <FaWeightHanging className="me-2" />
+                            Weighing Scale Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure the serial connection for your weighing
+                            scale
+                          </p>
+                        </div>
+                        <div className="settings-section">
+                          {returnTo === "/collection" && (
+                            <Alert variant="warning" className="mb-3">
+                              {scaleRedirectReason === "no_scale_selected"
+                                ? "No weighing scale is saved in DB. Pair your Bluetooth weighing scale and click Save Settings to continue to Collection."
+                                : `Saved scale "${scaleSavedName || "HC-05"}" needs Bluetooth pairing. Click Pair Bluetooth and then Save Settings to return to Collection.`}
+                            </Alert>
+                          )}
+                          <Card className="scale-serial-settings-card">
+                            <Card.Header>Serial Port Configuration</Card.Header>
+                            <Card.Body>
+                              <Row className="g-3">
+                                <Col md={8} sm={12}>
+                                  <Form.Group controlId="scale-settings-selected-scale">
+                                    <Form.Label>
+                                      Weighing Scale Selection (Bluetooth /
+                                      HC-05)
+                                    </Form.Label>
+                                    <InputGroup>
+                                      <Form.Control
+                                        type="text"
+                                        list="weighing-scale-presets"
+                                        aria-label="Weighing Scale Selection"
+                                        placeholder="e.g. HC-05"
+                                        value={
+                                          scaleSerialSettings.selectedScale
+                                        }
+                                        onChange={(event) =>
+                                          handleScaleSerialSettingChange(
+                                            "selectedScale",
+                                            event.target.value,
+                                          )
+                                        }
+                                      />
+                                      <datalist id="weighing-scale-presets">
+                                        {Array.from(
+                                          new Set(
+                                            [
+                                              "HC-05",
+                                              "HC-06",
+                                              storedScaleConfig?.scaleName,
+                                              scaleSerialSettings.selectedScale,
+                                            ].filter(Boolean),
+                                          ),
+                                        ).map((scaleName) => (
+                                          <option
+                                            key={scaleName}
+                                            value={scaleName}
+                                          />
+                                        ))}
+                                      </datalist>
+                                      <Button
+                                        type="button"
+                                        variant="outline-primary"
+                                        disabled={
+                                          isPairingScale ||
+                                          !isSerialScaleSupported()
+                                        }
+                                        onClick={handlePairBluetoothScale}
+                                      >
+                                        <FaBluetooth className="me-1" />
+                                        {isPairingScale
+                                          ? "Pairing..."
+                                          : "Pair Bluetooth"}
+                                      </Button>
+                                    </InputGroup>
+                                    <Form.Text className="text-muted">
+                                      {isSerialScaleSupported()
+                                        ? "Pair your HC-05 Bluetooth scale (Serial SPP / COM port)."
+                                        : "Bluetooth serial pairing requires Chrome or Edge."}
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-auto-connect">
+                                    <Form.Label>Auto Connect</Form.Label>
+                                    <Form.Check
+                                      type="switch"
+                                      id="scale-settings-auto-connect-switch"
+                                      label={
+                                        scaleSerialSettings.autoConnect
+                                          ? "On"
+                                          : "Off"
+                                      }
+                                      checked={scaleSerialSettings.autoConnect}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "autoConnect",
+                                          event.target.checked,
+                                        )
+                                      }
+                                    />
+                                    <Form.Text className="text-muted">
+                                      Automatically connect the selected
+                                      weighing scale.
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-baud-rate">
+                                    <Form.Label>Baud Rate</Form.Label>
+                                    <Form.Select
+                                      value={scaleSerialSettings.baudRate}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "baudRate",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      {Array.from(
+                                        new Set(
+                                          [
+                                            1200,
+                                            2400,
+                                            4800,
+                                            9600,
+                                            19200,
+                                            38400,
+                                            57600,
+                                            115200,
+                                            analyzerSerialSettings.baudRate,
+                                          ].filter(Boolean),
+                                        ),
+                                      )
+                                        .sort((a, b) => a - b)
+                                        .map((baudRate) => (
+                                          <option
+                                            key={baudRate}
+                                            value={baudRate}
+                                          >
+                                            {baudRate}
+                                          </option>
+                                        ))}
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-data-bits">
+                                    <Form.Label>Data Bits</Form.Label>
+                                    <Form.Select
+                                      value={scaleSerialSettings.dataBits}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "dataBits",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      <option value={7}>7</option>
+                                      <option value={8}>8</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-parity">
+                                    <Form.Label>Parity Bit</Form.Label>
+                                    <Form.Select
+                                      value={scaleSerialSettings.parity}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "parity",
+                                          event.target.value,
+                                        )
+                                      }
+                                    >
+                                      <option value="none">None</option>
+                                      <option value="even">Even</option>
+                                      <option value="odd">Odd</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-stop-bits">
+                                    <Form.Label>Stop Bits</Form.Label>
+                                    <Form.Select
+                                      value={scaleSerialSettings.stopBits}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "stopBits",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      <option value={1}>1</option>
+                                      <option value={2}>2</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-accuracy">
+                                    <Form.Label>Accuracy</Form.Label>
+                                    <Form.Select
+                                      value={scaleSerialSettings.accuracyMl}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "accuracyMl",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      <option value={10}>10 mL</option>
+                                      <option value={100}>100 mL</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-tare-command">
+                                    <Form.Label>Tare Command</Form.Label>
+                                    <Form.Control
+                                      type="text"
+                                      value={scaleSerialSettings.tareCommand}
+                                      maxLength={1}
+                                      aria-label="Single-character tare command"
+                                      onChange={(event) => {
+                                        const value = event.target.value;
+                                        if (
+                                          value === "" ||
+                                          /^[a-z]$/i.test(value)
+                                        ) {
+                                          handleScaleSerialSettingChange(
+                                            "tareCommand",
+                                            value,
+                                          );
+                                        }
+                                      }}
+                                    />
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="scale-settings-auto-tare">
+                                    <Form.Label>Auto Tare</Form.Label>
+                                    <Form.Check
+                                      type="switch"
+                                      label={
+                                        scaleSerialSettings.autoTare
+                                          ? "On"
+                                          : "Off"
+                                      }
+                                      checked={scaleSerialSettings.autoTare}
+                                      onChange={(event) =>
+                                        handleScaleSerialSettingChange(
+                                          "autoTare",
+                                          event.target.checked,
+                                        )
+                                      }
+                                    />
+                                    <Form.Text className="text-muted">
+                                      Send the tare command after saving an
+                                      entry.
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                              </Row>
+                              <small className="scale-serial-settings-note">
+                                These options are saved for this device and take
+                                effect the next time its weighing scale
+                                connects.
+                              </small>
+                            </Card.Body>
+                          </Card>
+                        </div>
+                      </Tab.Pane>
+
+                      {/* Milk Analyzer Tab */}
+                      <Tab.Pane
+                        eventKey="milk-analyzer"
+                        className="settings-tab-pane"
+                      >
+                        <div className="tab-header">
+                          <h5 style={{ margin: "0px" }}>
+                            <FaChartLine className="me-2" />
+                            Milk Analyzer Serial Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure the serial connection for your milk
+                            analyzer
+                          </p>
+                        </div>
+                        <div className="settings-section">
+                          {returnTo === "/collection" &&
+                            requestedTab === "bluetooth-printer" && (
+                              <Alert variant="warning" className="mb-3">
+                                {location.state?.savedPrinterName
+                                  ? `Saved printer "${location.state.savedPrinterName}" needs Bluetooth pairing. Click Pair Printer and then Save Settings to return to Collection.`
+                                  : "No Bluetooth printer is saved. Pair your Bluetooth printer and click Save Settings to continue to Collection."}
+                              </Alert>
+                            )}
+                          <Card className="scale-serial-settings-card">
+                            <Card.Header>Serial Port Configuration</Card.Header>
+                            <Card.Body>
+                              <Row className="g-3">
+                                <Col md={8} sm={12}>
+                                  <Form.Group controlId="analyzer-settings-selected-analyzer">
+                                    <Form.Label>
+                                      Milk Analyzer Selection (Bluetooth /
+                                      HC-05)
+                                    </Form.Label>
+                                    <InputGroup>
+                                      <Form.Control
+                                        type="text"
+                                        list="milk-analyzer-presets"
+                                        aria-label="Milk Analyzer Selection"
+                                        placeholder="e.g. HC-05"
+                                        value={
+                                          analyzerSerialSettings.selectedAnalyzer
+                                        }
+                                        onChange={(event) =>
+                                          handleAnalyzerSerialSettingChange(
+                                            "selectedAnalyzer",
+                                            event.target.value,
+                                          )
+                                        }
+                                      />
+                                      <datalist id="milk-analyzer-presets">
+                                        {Array.from(
+                                          new Set(
+                                            [
+                                              "HC-05",
+                                              "HC-06",
+                                              "EKO Ultra",
+                                              "Ultra Pro",
+                                              "Lacto Scan",
+                                              "Ksheera",
+                                              "Essae",
+                                              "Milk Tester",
+                                              analyzerSerialSettings.selectedAnalyzer,
+                                            ].filter(Boolean),
+                                          ),
+                                        ).map((analyzerName) => (
+                                          <option
+                                            key={analyzerName}
+                                            value={analyzerName}
+                                          />
+                                        ))}
+                                      </datalist>
+                                      <Button
+                                        type="button"
+                                        variant="outline-primary"
+                                        disabled={
+                                          isPairingAnalyzer ||
+                                          !isSerialAnalyzerSupported()
+                                        }
+                                        onClick={handlePairBluetoothAnalyzer}
+                                      >
+                                        <FaBluetooth className="me-1" />
+                                        {isPairingAnalyzer
+                                          ? "Pairing..."
+                                          : "Pair Analyzer"}
+                                      </Button>
+                                    </InputGroup>
+                                    <Form.Text className="text-muted">
+                                      {isSerialAnalyzerSupported()
+                                        ? "Pair your Bluetooth milk analyzer (Serial SPP / COM port)."
+                                        : "Bluetooth serial pairing requires Chrome or Edge."}
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="analyzer-settings-auto-connect">
+                                    <Form.Label>Auto Connect</Form.Label>
+                                    <Form.Check
+                                      type="switch"
+                                      id="analyzer-settings-auto-connect-switch"
+                                      aria-label="Milk Analyzer Auto Connect"
+                                      label={
+                                        analyzerSerialSettings.autoConnect
+                                          ? "Auto-Connect On"
+                                          : "Auto-Connect Off"
+                                      }
+                                      checked={
+                                        analyzerSerialSettings.autoConnect
+                                      }
+                                      onChange={(event) =>
+                                        handleAnalyzerSerialSettingChange(
+                                          "autoConnect",
+                                          event.target.checked,
+                                        )
+                                      }
+                                    />
+                                    <Form.Text className="text-muted">
+                                      Automatically connect the selected milk
+                                      analyzer.
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="analyzer-settings-baud-rate">
+                                    <Form.Label>Serial Speed (Baud)</Form.Label>
+                                    <Form.Select
+                                      value={analyzerSerialSettings.baudRate}
+                                      onChange={(event) =>
+                                        handleAnalyzerSerialSettingChange(
+                                          "baudRate",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      {Array.from(
+                                        new Set(
+                                          [
+                                            1200,
+                                            2400,
+                                            4800,
+                                            9600,
+                                            19200,
+                                            38400,
+                                            57600,
+                                            115200,
+                                            analyzerSerialSettings.baudRate,
+                                          ].filter(Boolean),
+                                        ),
+                                      )
+                                        .sort((a, b) => a - b)
+                                        .map((baudRate) => (
+                                          <option
+                                            key={baudRate}
+                                            value={baudRate}
+                                          >
+                                            {baudRate}
+                                          </option>
+                                        ))}
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="analyzer-settings-data-bits">
+                                    <Form.Label>Data Length</Form.Label>
+                                    <Form.Select
+                                      value={analyzerSerialSettings.dataBits}
+                                      onChange={(event) =>
+                                        handleAnalyzerSerialSettingChange(
+                                          "dataBits",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      <option value={7}>7</option>
+                                      <option value={8}>8</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="analyzer-settings-parity">
+                                    <Form.Label>Parity Check</Form.Label>
+                                    <Form.Select
+                                      value={analyzerSerialSettings.parity}
+                                      onChange={(event) =>
+                                        handleAnalyzerSerialSettingChange(
+                                          "parity",
+                                          event.target.value,
+                                        )
+                                      }
+                                    >
+                                      <option value="none">None</option>
+                                      <option value="even">Even</option>
+                                      <option value="odd">Odd</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="analyzer-settings-stop-bits">
+                                    <Form.Label>Stop Bit</Form.Label>
+                                    <Form.Select
+                                      value={analyzerSerialSettings.stopBits}
+                                      onChange={(event) =>
+                                        handleAnalyzerSerialSettingChange(
+                                          "stopBits",
+                                          Number(event.target.value),
+                                        )
+                                      }
+                                    >
+                                      <option value={1}>1</option>
+                                      <option value={1.5}>1.5</option>
+                                      <option value={2}>2</option>
+                                    </Form.Select>
+                                  </Form.Group>
+                                </Col>
+                              </Row>
+                              <small className="scale-serial-settings-note">
+                                These options are saved for this device and take
+                                effect the next time its milk analyzer connects.
+                              </small>
+                            </Card.Body>
+                          </Card>
+                        </div>
+                      </Tab.Pane>
+
+                      {/* Bluetooth Printer Tab */}
+                      <Tab.Pane
+                        eventKey="bluetooth-printer"
+                        className="settings-tab-pane"
+                      >
+                        <div className="tab-header">
+                          <h5 style={{ margin: "0px" }}>
+                            <FaPrint className="me-2" />
+                            Bluetooth Printer Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Select and save your paired Bluetooth printer and
+                            auto-connect preference
+                          </p>
+                        </div>
+                        <div className="settings-section">
+                          {returnTo === "/collection" &&
+                            requestedTab === "bluetooth-printer" && (
+                              <Alert variant="warning" className="mb-3">
+                                {location.state?.savedPrinterName
+                                  ? `Saved printer "${location.state.savedPrinterName}" needs Bluetooth pairing. Click Pair Printer and then Save Settings to return to Collection.`
+                                  : "No Bluetooth printer is saved. Pair your Bluetooth printer and click Save Settings to continue to Collection."}
+                              </Alert>
+                            )}
+                          <Card className="scale-serial-settings-card">
+                            <Card.Header>
+                              Bluetooth Printer Configuration
+                            </Card.Header>
+                            <Card.Body>
+                              <Row className="g-3">
+                                <Col md={8} sm={12}>
+                                  <Form.Group controlId="printer-settings-selected-printer">
+                                    <Form.Label>
+                                      Bluetooth Printer Selection
+                                    </Form.Label>
+                                    <InputGroup>
+                                      <Form.Select
+                                        aria-label="Bluetooth Printer Selection"
+                                        value={
+                                          getStoredBluetoothPrinterKey(
+                                            printerSettings,
+                                          ) || ""
+                                        }
+                                        onChange={(event) =>
+                                          handleSelectPairedPrinter(
+                                            event.target.value,
+                                          )
+                                        }
+                                      >
+                                        <option value="">
+                                          -- Select Paired Bluetooth Printer --
+                                        </option>
+                                        {printerState.storedDevices.map(
+                                          (savedDevice) => {
+                                            const deviceKey =
+                                              getStoredBluetoothPrinterKey(
+                                                savedDevice,
+                                              );
+                                            const isConnected =
+                                              printerState.connected &&
+                                              ((savedDevice.id &&
+                                                savedDevice.id ===
+                                                  printerState.deviceId) ||
+                                                savedDevice.name ===
+                                                  printerState.deviceName);
+                                            return (
+                                              <option
+                                                key={deviceKey}
+                                                value={deviceKey}
+                                              >
+                                                {savedDevice.name}
+                                                {isConnected
+                                                  ? " (Connected)"
+                                                  : ""}
+                                              </option>
+                                            );
+                                          },
+                                        )}
+                                        {printerSettings.selectedPrinter &&
+                                          !printerState.storedDevices.some(
+                                            (savedDevice) =>
+                                              getStoredBluetoothPrinterKey(
+                                                savedDevice,
+                                              ) ===
+                                                getStoredBluetoothPrinterKey(
+                                                  printerSettings,
+                                                ) ||
+                                              savedDevice.name ===
+                                                printerSettings.selectedPrinter,
+                                          ) && (
+                                            <option
+                                              value={
+                                                getStoredBluetoothPrinterKey(
+                                                  printerSettings,
+                                                ) ||
+                                                printerSettings.selectedPrinter
+                                              }
+                                            >
+                                              {printerSettings.selectedPrinter}
+                                            </option>
+                                          )}
+                                      </Form.Select>
+                                      <Button
+                                        type="button"
+                                        variant="outline-primary"
+                                        disabled={
+                                          isPairingPrinter ||
+                                          !isWebBluetoothPrinterSupported()
+                                        }
+                                        onClick={handlePairBluetoothPrinter}
+                                      >
+                                        <FaBluetooth className="me-1" />
+                                        {isPairingPrinter
+                                          ? "Pairing..."
+                                          : "Pair Printer"}
+                                      </Button>
+                                    </InputGroup>
+                                    <div className="mt-2 d-flex flex-wrap align-items-center gap-2">
+                                      <Form.Control
+                                        type="text"
+                                        size="sm"
+                                        style={{ maxWidth: "240px" }}
+                                        aria-label="Windows Bluetooth Printer Name"
+                                        placeholder="Printer name (e.g. Amigos 2-inch)"
+                                        value={classicPrinterName}
+                                        onChange={(event) =>
+                                          setClassicPrinterName(
+                                            event.target.value,
+                                          )
+                                        }
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline-secondary"
+                                        disabled={
+                                          isPairingPrinter ||
+                                          !isBluetoothSppPrinterSupported()
+                                        }
+                                        onClick={
+                                          handlePairClassicBluetoothPrinter
+                                        }
+                                      >
+                                        <FaBluetooth className="me-1" />
+                                        {isPairingPrinter
+                                          ? "Pairing..."
+                                          : "Pair Windows BT Printer"}
+                                      </Button>
+                                    </div>
+                                    <Form.Text className="text-muted">
+                                      {isBluetoothPrinterSupported()
+                                        ? "Use Pair Printer for BLE printers (remove from Windows Bluetooth first if not listed), or Pair Windows BT Printer for printers paired in Windows Bluetooth (like Amigos 2-inch), then click Save Settings."
+                                        : "Bluetooth printing requires Chrome or Edge over HTTPS."}
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                                <Col md={4} sm={6}>
+                                  <Form.Group controlId="printer-settings-auto-connect">
+                                    <Form.Label>Auto Connect</Form.Label>
+                                    <Form.Check
+                                      type="switch"
+                                      id="printer-settings-auto-connect-switch"
+                                      aria-label="Bluetooth Printer Auto Connect"
+                                      label={
+                                        printerSettings.autoConnect
+                                          ? "Enabled"
+                                          : "Disabled"
+                                      }
+                                      checked={printerSettings.autoConnect}
+                                      onChange={(event) =>
+                                        handlePrinterSettingChange(
+                                          "autoConnect",
+                                          event.target.checked,
+                                        )
+                                      }
+                                    />
+                                    <Form.Text className="text-muted">
+                                      Automatically connect the selected
+                                      Bluetooth printer.
+                                    </Form.Text>
+                                  </Form.Group>
+                                </Col>
+                              </Row>
+                              {printerState.storedDevices.length > 0 && (
+                                <div className="mt-3 d-flex flex-wrap align-items-center gap-2">
+                                  <small className="text-muted fw-semibold">
+                                    Paired Printers:
+                                  </small>
+                                  {printerState.storedDevices.map(
+                                    (savedDevice) => {
+                                      const key =
+                                        getStoredBluetoothPrinterKey(
+                                          savedDevice,
+                                        );
+                                      const isActive =
+                                        printerState.connected &&
+                                        ((savedDevice.id &&
+                                          savedDevice.id ===
+                                            printerState.deviceId) ||
+                                          savedDevice.name ===
+                                            printerState.deviceName);
+                                      return (
+                                        <div
+                                          key={key}
+                                          className="d-inline-flex align-items-center gap-2 border rounded px-2 py-1 bg-white"
+                                        >
+                                          <Badge
+                                            bg={
+                                              isActive ? "success" : "secondary"
+                                            }
+                                          >
+                                            {savedDevice.name}
+                                            {isActive ? " (Connected)" : ""}
+                                          </Badge>
+                                          {isActive && (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline-secondary"
+                                              className="py-0 px-2"
+                                              disabled={isPairingPrinter}
+                                              onClick={() =>
+                                                disconnectBluetoothPrinter()
+                                              }
+                                            >
+                                              Disconnect
+                                            </Button>
+                                          )}
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline-danger"
+                                            className="py-0 px-2"
+                                            disabled={isPairingPrinter}
+                                            aria-label={`Remove ${savedDevice.name}`}
+                                            onClick={() =>
+                                              handleForgetPairedPrinter(
+                                                savedDevice,
+                                              )
+                                            }
+                                          >
+                                            <FaTrashAlt className="me-1" />
+                                            Remove
+                                          </Button>
+                                        </div>
+                                      );
+                                    },
+                                  )}
+                                </div>
+                              )}
+                            </Card.Body>
+                          </Card>
                         </div>
                       </Tab.Pane>
 
                       {/* DPU Settings Tab */}
                       <Tab.Pane eventKey="dpu" className="settings-tab-pane">
                         <div className="tab-header">
-                          <h5 style={{margin:'0px'}}><FaUsers  className="me-2" />DPU Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure Dairy Processing Unit settings</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaUsers className="me-2" />
+                            DPU Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure Dairy Processing Unit settings
+                          </p>
                         </div>
                         <div className="settings-section">
                           <SwitchControl
                             label="DPU Member List"
                             checked={settings.dpuMemberList}
-                            onChange={(e) => handleChange("dpuMemberList", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("dpuMemberList", e.target.checked)
+                            }
                             icon={FaUsers}
                             description="Enable DPU member list functionality"
                           />
                           <SwitchControl
                             label="DPU Rate Tables"
                             checked={settings.dpuRateTables}
-                            onChange={(e) => handleChange("dpuRateTables", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("dpuRateTables", e.target.checked)
+                            }
                             icon={FaTable}
                             description="Enable DPU rate table management"
                           />
                           <SwitchControl
                             label="DPU Collection Mode Control"
                             checked={settings.dpuCollectionModeControl}
-                            onChange={(e) => handleChange("dpuCollectionModeControl", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange(
+                                "dpuCollectionModeControl",
+                                e.target.checked,
+                              )
+                            }
                             icon={FaUsers}
                             description="Enable DPU collection mode control"
                           />
@@ -557,23 +1913,35 @@ const SettingsPage = () => {
                       </Tab.Pane>
 
                       {/* Automation Tab */}
-                      <Tab.Pane eventKey="automation" className="settings-tab-pane">
+                      <Tab.Pane
+                        eventKey="automation"
+                        className="settings-tab-pane"
+                      >
                         <div className="tab-header">
-                          <h5 style={{margin:'0px'}}><FaSync className="me-2" />Automation Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure automated processes and transfers</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaSync className="me-2" />
+                            Automation Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure automated processes and transfers
+                          </p>
                         </div>
                         <div className="settings-section">
                           <SwitchControl
                             label="Auto Transfer"
                             checked={settings.autoTransfer}
-                            onChange={(e) => handleChange("autoTransfer", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("autoTransfer", e.target.checked)
+                            }
                             icon={FaExchangeAlt}
                             description="Enable automatic data transfer"
                           />
                           <SwitchControl
                             label="Auto Shift Close"
                             checked={settings.autoShiftClose}
-                            onChange={(e) => handleChange("autoShiftClose", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("autoShiftClose", e.target.checked)
+                            }
                             icon={FaClock}
                             description="Automatically close shifts at scheduled times"
                           />
@@ -581,16 +1949,26 @@ const SettingsPage = () => {
                       </Tab.Pane>
 
                       {/* Commission Tab */}
-                      <Tab.Pane eventKey="commission" className="settings-tab-pane">
+                      <Tab.Pane
+                        eventKey="commission"
+                        className="settings-tab-pane"
+                      >
                         <div className="tab-header1">
-                          <h5 style={{margin:'0px'}}><FaCalculator  className="me-2" />Commission Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure commission rates and calculations</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaCalculator className="me-2" />
+                            Commission Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure commission rates and calculations
+                          </p>
                         </div>
                         <div className="settings-section">
                           <SwitchControl
                             label="Commission Type"
                             checked={settings.commissionType}
-                            onChange={(e) => handleChange("commissionType", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("commissionType", e.target.checked)
+                            }
                             icon={FaCalculator}
                             description="Enable or disable commission calculations"
                           />
@@ -621,8 +1999,10 @@ const SettingsPage = () => {
                               </Form.Group>
                             </Col>
                           </Row> */}
-                          <div className={`special-commission-section ${!settings.commissionType ? 'disabled-section' : ''}`}>
-                          <Col md={4}>
+                          <div
+                            className={`special-commission-section ${!settings.commissionType ? "disabled-section" : ""}`}
+                          >
+                            <Col md={4}>
                               <Form.Group className="mb-3">
                                 <Form.Label className="form-label-modern">
                                   <FaCalculator className="me-2" />
@@ -633,12 +2013,15 @@ const SettingsPage = () => {
                                   placeholder="00.00"
                                   value={settings.normalCommission}
                                   onChange={(e) =>
-                                    handleChange("normalCommission", e.target.value)
+                                    handleChange(
+                                      "normalCommission",
+                                      e.target.value,
+                                    )
                                   }
                                   onBlur={(e) =>
                                     handleChange(
                                       "normalCommission",
-                                      formatCommission(e.target.value)
+                                      formatCommission(e.target.value),
                                     )
                                   }
                                   className="form-control-modern"
@@ -656,14 +2039,19 @@ const SettingsPage = () => {
                                   <Form.Control
                                     type="text"
                                     placeholder="00.00"
-                                    value={settings.specialCommission?.[i] || ""}
+                                    value={
+                                      settings.specialCommission?.[i] || ""
+                                    }
                                     onChange={(e) =>
-                                      handleSpecialCommissionChange(i, e.target.value)
+                                      handleSpecialCommissionChange(
+                                        i,
+                                        e.target.value,
+                                      )
                                     }
                                     onBlur={(e) =>
                                       handleSpecialCommissionChange(
                                         i,
-                                        formatCommission(e.target.value)
+                                        formatCommission(e.target.value),
                                       )
                                     }
                                     className="form-control-modern"
@@ -678,7 +2066,9 @@ const SettingsPage = () => {
                             <div className="commission-disabled-message">
                               <div className="alert alert-info" role="alert">
                                 <FaCalculator className="me-2" />
-                                Commission calculations are currently disabled. Enable "Commission Type" to configure commission rates.
+                                Commission calculations are currently disabled.
+                                Enable "Commission Type" to configure commission
+                                rates.
                               </div>
                             </div>
                           )}
@@ -686,16 +2076,26 @@ const SettingsPage = () => {
                       </Tab.Pane>
 
                       {/* Security Tab */}
-                      <Tab.Pane eventKey="security" className="settings-tab-pane">
+                      <Tab.Pane
+                        eventKey="security"
+                        className="settings-tab-pane"
+                      >
                         <div className="tab-header">
-                          <h5 style={{margin:'0px'}}><FaShieldAlt className="me-2" />Security Settings</h5>
-                          <p style={{marginLeft:'28px'}}>Configure security and access control settings</p>
+                          <h5 style={{ margin: "0px" }}>
+                            <FaShieldAlt className="me-2" />
+                            Security Settings
+                          </h5>
+                          <p style={{ marginLeft: "28px" }}>
+                            Configure security and access control settings
+                          </p>
                         </div>
                         <div className="settings-section">
                           <SwitchControl
                             label="Machine Lock"
                             checked={settings.machineLock}
-                            onChange={(e) => handleChange("machineLock", e.target.checked)}
+                            onChange={(e) =>
+                              handleChange("machineLock", e.target.checked)
+                            }
                             icon={FaLock}
                             description="Lock the machine to prevent unauthorized access"
                           />
@@ -708,7 +2108,6 @@ const SettingsPage = () => {
             </Card.Body>
           </Card>
         )}
-
         {/* Save Settings Card */}
         {!isLoading && deviceData && selectedDeviceId && (
           <Card className="save-settings-card mt-4">
@@ -720,10 +2119,9 @@ const SettingsPage = () => {
                     Save Configuration
                   </h6>
                   <p className="save-settings-description">
-                    {areSettingsEqual(settings, originalSettings)
+                    {!hasUnsavedChanges
                       ? "No changes detected. Settings are up to date."
-                      : "You have unsaved changes. Click save to apply your configuration."
-                    }
+                      : "You have unsaved changes. Click save to apply your configuration."}
                   </p>
                 </div>
                 <div className="save-settings-actions">
@@ -731,7 +2129,7 @@ const SettingsPage = () => {
                     variant="primary"
                     size="lg"
                     onClick={handleSave}
-                    disabled={areSettingsEqual(settings, originalSettings)}
+                    disabled={!hasUnsavedChanges}
                     className="d-flex align-items-center save-button"
                   >
                     <FaSave className="me-2" />

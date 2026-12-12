@@ -189,14 +189,14 @@ const DevicePage = () => {
     </div>
 
                 {/* Stats Cards */}
-                <div className="stats-row justify-content-center" style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <div className="stats-row">
                     <Card className="stats-card total-devices">
                         <Card.Body >
-                            <div className="stats-flex" style={{ display: 'flex', alignItems: 'center' }}>
+                            <div className="stats-flex">
                                 <div className="stats-icon" >
                                     <FaDesktop />
                                 </div>
-                                <div className="stats-content" style={{ flexGrow: 1, textAlign: 'center' }}>
+                                <div className="stats-content">
                                     <h3 className="stats-value">{statsDevices.length}</h3>
                                     <p className="stats-label">Total Devices</p>
                                 </div>
@@ -205,12 +205,12 @@ const DevicePage = () => {
                     </Card>
                     <Card className="stats-card active-devices">
                         <Card.Body >
-                            <div className="stats-flex" style={{ display: 'flex', alignItems: 'center' }}>
+                            <div className="stats-flex">
                                 <div className="stats-icon" >
                                     {/* <FaCircle className="circle-bg" /> */}
                                     <FaCheck className="check-fg" />
                                 </div>
-                                <div className="stats-content" style={{ flexGrow: 1, textAlign: 'center' }}>
+                                <div className="stats-content">
                                     <h3 className="stats-value">{statsDevices.filter(d => d.status === 'active').length}</h3>
                                     <p className="stats-label">Active Devices</p>
                                 </div>
@@ -219,12 +219,12 @@ const DevicePage = () => {
                     </Card>
                     <Card className="stats-card inactive-devices">
                         <Card.Body >
-                            <div className="stats-flex" style={{ display: 'flex', alignItems: 'center' }}>
+                            <div className="stats-flex">
                                 <div className="stats-icon" >
                                     {/* <FaCircle className="circle-bg" /> */}
                                     <FaTimes className="times-fg" />
                                 </div>
-                                <div className="stats-content" style={{ flexGrow: 1, textAlign: 'center' }}>
+                                <div className="stats-content">
                                     <h3 className="stats-value">{statsDevices.filter(d => d.status === 'deactive').length}</h3>
                                     <p className="stats-label">Inactive Devices</p>
                                 </div>
@@ -234,7 +234,7 @@ const DevicePage = () => {
                 </div>
 
                 {/* Devices Grid */}
-                <Card className="devices-grid-card" style={{ background: 'linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)', border: 'none', borderRadius: 18, boxShadow: '0 8px 32px rgba(43,80,161,0.10)' }}>
+                <Card className="devices-grid-card">
                     
                     <Card.Body >
                         {isLoading ? (
@@ -262,7 +262,7 @@ const DevicePage = () => {
                         ) : (
                             <Row className="g-4">
                                 {filteredDevices.map((device, index) => (
-                                    <Col key={device._id} lg={3} md={6} sm={12}>
+                                    <Col key={device._id} xl={3} lg={4} md={6} sm={12}>
                                         <Card className={`device-card advanced modern-hover status-${device.status || 'unknown'}`}>
                                             {/* Enhanced Status Bar */}
                                             <div className={`device-card-status-bar status-${device.status || 'unknown'}`}>

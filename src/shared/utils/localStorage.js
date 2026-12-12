@@ -34,12 +34,32 @@ export const getItemFromLocalStorage = (key) => {
   }
 };
 
-export const clearLocalStorage = () => {
-  localStorage.clear();
-};
-
 export const AppConstants = {
   accessToken: "accessToken",
   refreshToken: "refreshToken",
   userInfo: "userInfo",
+  bluetoothDevices: "bluetoothDevices",
+  bluetoothScale: "bluetoothScale",
+  serialScale: "serialScale",
+  serialScaleSettings: "serialScaleSettings",
+};
+
+const PERSISTENT_KEYS = [
+  AppConstants.bluetoothDevices,
+  AppConstants.bluetoothScale,
+  AppConstants.serialScale,
+  AppConstants.serialScaleSettings,
+];
+
+export const clearLocalStorage = () => {
+  const preservedEntries = PERSISTENT_KEYS.map((key) => [
+    key,
+    localStorage.getItem(key),
+  ]).filter(([, value]) => value !== null);
+
+  localStorage.clear();
+
+  preservedEntries.forEach(([key, value]) => {
+    localStorage.setItem(key, value);
+  });
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Container,
   Form,
@@ -31,35 +31,94 @@ import {
   useGetRecordsByDateShiftQuery,
 } from "./recordApiSlice";
 import {
+  useEditDeviceMutation,
   useGetDeviceByCodeQuery,
   useGetDeviceByIdQuery,
 } from "../device/store/deviceEndPoint";
 import { UserTypeHook } from "../../shared/hooks/userTypeHook";
 import { roles } from "../../shared/utils/appRoles";
 import { useSelector } from "react-redux";
+import { useLocation, useNavigate } from "react-router-dom";
 import { errorToast, successToast } from "../../shared/utils/appToaster";
 import { initial } from "lodash";
 import {
+  autoConnectBluetoothPrinter,
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
+  getBluetoothPrinterState,
+  getSavedPrinterCompatibility,
+  getStoredDeviceKey,
   isBluetoothPrinterSupported,
   printMilkReceipt,
+  saveSelectedBluetoothPrinter,
+  subscribeBluetoothPrinter,
 } from "../../shared/utils/bluetoothPrinter";
 import {
+  autoConnectSerialScale,
   connectSerialScale,
   disconnectSerialScale,
+  formatScaleWeight,
+  getSavedScaleCompatibility,
+  getStoredSerialScaleConfig,
+  isSerialScaleConnected,
   isSerialScaleSupported,
+  normalizeWeighingScaleSettings,
+  reconnectSavedSerialScale,
+  setSerialScaleAccuracy,
+  setSerialScaleSettings,
+  setSerialScaleAutoConnect,
   sendScaleCommand,
+  subscribeSerialScale,
+  toDbWeighingScaleSettings,
 } from "../../shared/utils/serialScale";
 
+const normalizeMilkType = (milkType) => {
+  const normalizedType = String(milkType || "")
+    .trim()
+    .toUpperCase();
+  if (normalizedType === "C" || normalizedType === "COW") return "C";
+  if (
+    normalizedType === "B" ||
+    normalizedType === "BUF" ||
+    normalizedType === "BUFFALO"
+  ) {
+    return "B";
+  }
+  return "";
+};
+
 export default function MilkEntryPage() {
-  const [printerName, setPrinterName] = useState("");
+  const [printerState, setPrinterState] = useState(() =>
+    getBluetoothPrinterState(),
+  );
+  const printerName = printerState.connected ? printerState.deviceName : "";
+  const [printerMatchStatus, setPrinterMatchStatus] = useState("checking");
   const [isPrinterBusy, setIsPrinterBusy] = useState(false);
-  const [isScaleConnected, setIsScaleConnected] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const printerPrintLockRef = useRef(false);
+  const submitLockRef = useRef(false);
+  const lastPrintRef = useRef({ key: "", at: 0 });
+  const canEnterQuantityRef = useRef(false);
+  const scaleAccuracyMlRef = useRef(100);
+  const redirectedPairingKeyRef = useRef("");
+  const quantityInputRef = useRef(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [focusQuantityAfterSnf, setFocusQuantityAfterSnf] = useState(false);
+  const [isSnfEntryFinalized, setIsSnfEntryFinalized] = useState(false);
+  const [isScaleConnected, setIsScaleConnected] = useState(() =>
+    isSerialScaleConnected(),
+  );
+  const [scaleMatchStatus, setScaleMatchStatus] = useState("checking");
   const [isScaleBusy, setIsScaleBusy] = useState(false);
-  const [scaleBaudRate, setScaleBaudRate] = useState("9600");
+  const [scaleConfig, setScaleConfig] = useState(() =>
+    getStoredSerialScaleConfig(),
+  );
+  const [scaleBaudRate, setScaleBaudRate] = useState("");
   const [tareCommand, setTareCommand] = useState("");
+  const [isAutoTareEnabled, setIsAutoTareEnabled] = useState(false);
   const [weightMode, setWeightMode] = useState("MANUAL");
+  const [analyzerMode, setAnalyzerMode] = useState("MANUAL");
   const userInfo = useSelector((state) => state.userInfoSlice.userInfo);
   const userType = UserTypeHook();
   const isDairy = userType === roles.DAIRY;
@@ -75,6 +134,11 @@ export default function MilkEntryPage() {
   const deviceList = isDairy ? dairyDevices : deviceData ? [deviceData] : [];
 
   const [deviceCode, setDeviceCode] = useState("");
+  const { data: selectedDeviceDetails, isFetching: isSelectedDeviceFetching } =
+    useGetDeviceByIdQuery(deviceCode, {
+      skip: !deviceCode,
+      refetchOnMountOrArgChange: true,
+    });
   const [commissionRate, setCommissionRate] = useState(0);
   const [sampleDate, setSampleDate] = useState(""); // e.g., "2025-08-07"
   const [sampleShift, setSampleShift] = useState("MORNING"); // or determine dynamically
@@ -96,18 +160,46 @@ export default function MilkEntryPage() {
   };
 
   const [form, setForm] = useState(initialState);
+  const [ratedMilkType, setRatedMilkType] = useState("");
+  const [recordSampleTime, setRecordSampleTime] = useState("");
 
-  useEffect(
-    () => () => {
-      disconnectSerialScale().catch((err) => {
-        console.error("Could not disconnect weighing scale", err);
-      });
-    },
-    []
-  );
+  useEffect(() => {
+    let isMounted = true;
+    const unsubscribe = subscribeBluetoothPrinter((nextState) => {
+      setPrinterState(nextState);
+    });
+    const unsubscribeScale = subscribeSerialScale((scaleState) => {
+      if (!isMounted) return;
+      setIsScaleConnected(scaleState.connected);
+      if (
+        scaleState.weight !== undefined &&
+        isScaleAutoModeRef.current &&
+        canEnterQuantityRef.current
+      ) {
+        const quantity = formatScaleWeight(
+          scaleState.weight,
+          scaleAccuracyMlRef.current,
+        );
+        setForm((prev) => ({ ...prev, qty: quantity }));
+        setWeightMode("AUTO");
+      }
+      if (scaleState.error) {
+        errorToast(
+          scaleState.error.message || "Connection to weighing scale was lost",
+        );
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+      unsubscribeScale();
+    };
+  }, []);
 
   const [addRecord] = useAddRecordMutation();
   const [updateRecord] = useUpdateRecordMutation();
+  const [editDevice] = useEditDeviceMutation();
 
   const {
     data: shiftData,
@@ -119,16 +211,331 @@ export default function MilkEntryPage() {
       date: sampleDate,
       shift: sampleShift,
     },
-    { skip: !(deviceCode && sampleDate && sampleShift) } // skip if no code entered yet
+    { skip: !(deviceCode && sampleDate && sampleShift) }, // skip if no code entered yet
   );
 
   const [member, setMember] = useState({});
 
-  // Always derive members from deviceList and deviceCode
-  const selectedDevice = deviceList.find((dev) => dev.deviceid === deviceCode);
+  // Always derive members from deviceList and deviceCode, and merge full device details from DB
+  const listDevice = deviceList.find((dev) => dev.deviceid === deviceCode);
+  const rawDeviceDetails =
+    selectedDeviceDetails?.device ||
+    selectedDeviceDetails?.data ||
+    selectedDeviceDetails;
+  const resolvedDeviceDetails = Array.isArray(rawDeviceDetails)
+    ? rawDeviceDetails[0]
+    : rawDeviceDetails;
+  const selectedDevice = resolvedDeviceDetails
+    ? {
+        ...(listDevice || {}),
+        ...resolvedDeviceDetails,
+        weighingScaleSettings:
+          resolvedDeviceDetails.weighingScaleSettings ??
+          listDevice?.weighingScaleSettings,
+        bluetoothPrinterSettings:
+          resolvedDeviceDetails.bluetoothPrinterSettings ??
+          listDevice?.bluetoothPrinterSettings,
+      }
+    : listDevice;
   const members = selectedDevice?.members || [];
+  const selectedScaleSettings = selectedDevice?.weighingScaleSettings;
+  const scaleSettingsSummary = normalizeWeighingScaleSettings(
+    selectedScaleSettings,
+  );
+  const parseOptionalBoolean = (value) => {
+    if (typeof value === "boolean") return value;
+    if (value === "Y" || value === "true") return true;
+    if (value === "N" || value === "false") return false;
+    return undefined;
+  };
+  const dbSelectedScale =
+    typeof selectedScaleSettings?.selectedScale === "string"
+      ? selectedScaleSettings.selectedScale.trim()
+      : "";
+  const dbBaudRate = selectedScaleSettings?.baudRate;
+  const dbDataBits = selectedScaleSettings?.dataBits;
+  const dbParity =
+    selectedScaleSettings?.parityBit ?? selectedScaleSettings?.parity;
+  const dbStopBits =
+    selectedScaleSettings?.stopBit ?? selectedScaleSettings?.stopBits;
+  const dbAccuracy =
+    selectedScaleSettings?.accuracy ?? selectedScaleSettings?.accuracyMl;
+  const dbTareCommand =
+    typeof selectedScaleSettings?.tareCommand === "string"
+      ? selectedScaleSettings.tareCommand
+      : "";
+  const dbAutoTare = parseOptionalBoolean(selectedScaleSettings?.autoTare);
+  const dbAutoConnect = parseOptionalBoolean(
+    selectedScaleSettings?.autoConnect,
+  );
+  const dbPrinterSettings = selectedDevice?.bluetoothPrinterSettings;
+  const dbSelectedPrinter =
+    typeof dbPrinterSettings?.selectedPrinter === "string"
+      ? dbPrinterSettings.selectedPrinter.trim()
+      : "";
+  const dbPrinterDeviceId =
+    typeof dbPrinterSettings?.deviceId === "string"
+      ? dbPrinterSettings.deviceId.trim()
+      : "";
+  const dbPrinterAutoConnect = parseOptionalBoolean(
+    dbPrinterSettings?.autoConnect,
+  );
+  const matchedStoredPrinter = printerState.storedDevices.find(
+    (item) =>
+      (dbPrinterDeviceId && item.id === dbPrinterDeviceId) ||
+      (dbSelectedPrinter &&
+        (item.name === dbSelectedPrinter || item.rawName === dbSelectedPrinter)),
+  );
+  const savedPrinterTarget =
+    dbSelectedPrinter || dbPrinterDeviceId
+      ? {
+          id: dbPrinterDeviceId || matchedStoredPrinter?.id || "",
+          name:
+            dbSelectedPrinter ||
+            matchedStoredPrinter?.name ||
+            "Bluetooth Printer",
+          rawName: matchedStoredPrinter?.rawName || dbSelectedPrinter || "",
+          serviceUuid:
+            dbPrinterSettings?.serviceUuid ??
+            matchedStoredPrinter?.serviceUuid ??
+            null,
+          transport: matchedStoredPrinter?.transport,
+          autoConnect:
+            typeof dbPrinterAutoConnect === "boolean"
+              ? dbPrinterAutoConnect
+              : matchedStoredPrinter?.autoConnect !== false,
+        }
+      : printerState.storedDevices[0] || null;
+  const savedPrinterLabel = savedPrinterTarget?.name || "";
+
+  useEffect(() => {
+    if (!selectedDevice || isSelectedDeviceFetching) return undefined;
+
+    if (selectedScaleSettings) {
+      const savedSettings = scaleSettingsSummary;
+      scaleAccuracyMlRef.current = savedSettings.accuracyMl;
+      setSerialScaleSettings(savedSettings);
+      setSerialScaleAccuracy(savedSettings.accuracyMl);
+    }
+
+    if (typeof dbAutoConnect === "boolean") {
+      setSerialScaleAutoConnect(dbAutoConnect);
+      setScaleConfig(getStoredSerialScaleConfig());
+    }
+    let isMounted = true;
+    const syncedDbPrinter =
+      dbPrinterSettings &&
+      typeof dbPrinterSettings === "object" &&
+      (dbSelectedPrinter || dbPrinterDeviceId)
+        ? saveSelectedBluetoothPrinter(dbPrinterSettings)
+        : null;
+    const effectivePrinterTarget =
+      syncedDbPrinter ||
+      savedPrinterTarget ||
+      getBluetoothPrinterState().storedDevices[0] ||
+      null;
+    const shouldPrinterAutoConnect =
+      typeof dbPrinterAutoConnect === "boolean"
+        ? dbPrinterAutoConnect
+        : effectivePrinterTarget?.autoConnect !== false;
+
+    if (!effectivePrinterTarget) {
+      setPrinterMatchStatus("no_printer_selected");
+    } else {
+      getSavedPrinterCompatibility(effectivePrinterTarget)
+        .then((compatibility) => {
+          if (!isMounted) return;
+          if (!compatibility.compatible) {
+            setPrinterMatchStatus(
+              compatibility.reason === "no_printer_selected"
+                ? "no_printer_selected"
+                : compatibility.reason === "unsupported"
+                  ? "unsupported"
+                  : "not_paired",
+            );
+            return;
+          }
+
+          setPrinterMatchStatus("compatible");
+          if (!shouldPrinterAutoConnect || getBluetoothPrinterState().connected) {
+            return;
+          }
+
+          autoConnectBluetoothPrinter({
+            selectedPrinter: effectivePrinterTarget.name,
+            deviceId: effectivePrinterTarget.id,
+            serviceUuid: effectivePrinterTarget.serviceUuid,
+            transport: effectivePrinterTarget.transport,
+            autoConnect: true,
+          })
+            .then((result) => {
+              if (!isMounted) return;
+              if (result?.connected && !result.alreadyConnected) {
+                successToast(
+                  `${result.name || effectivePrinterTarget.name} connected automatically.`,
+                );
+              }
+            })
+            .catch(() => {
+              // Keep manual reconnect available if saved printer is offline.
+            });
+        })
+        .catch(() => {
+          if (isMounted) setPrinterMatchStatus("not_paired");
+        });
+    }
+    setTareCommand(dbTareCommand);
+    setIsAutoTareEnabled(dbAutoTare === true);
+    setScaleBaudRate(
+      dbBaudRate !== undefined && dbBaudRate !== null && dbBaudRate !== ""
+        ? String(dbBaudRate)
+        : "",
+    );
+
+    const storedConfig = getStoredSerialScaleConfig();
+    const shouldAutoConnect =
+      typeof dbAutoConnect === "boolean"
+        ? dbAutoConnect
+        : storedConfig?.autoConnect === true;
+
+    const redirectToScaleSettings = (reason) => {
+      if (!isSerialScaleSupported()) return;
+      const redirectKey = `${deviceCode}:${reason}:${dbSelectedScale}`;
+      if (redirectedPairingKeyRef.current === redirectKey) return;
+      redirectedPairingKeyRef.current = redirectKey;
+      errorToast(
+        reason === "no_scale_selected"
+          ? "No weighing scale saved. Please pair a weighing scale first."
+          : `Saved scale "${dbSelectedScale}" is not paired with Bluetooth. Please pair your weighing scale first.`,
+      );
+      navigate("/settings", {
+        state: {
+          activeTab: "weighing-scale",
+          returnTo: "/collection",
+          selectedDeviceId: deviceCode,
+          reason,
+          savedScaleName: dbSelectedScale,
+        },
+      });
+    };
+
+    getSavedScaleCompatibility(dbSelectedScale)
+      .then((compatibility) => {
+        if (!isMounted) return;
+        if (!compatibility.compatible) {
+          const nextStatus =
+            compatibility.reason === "no_scale_selected"
+              ? "no_scale_selected"
+              : "incompatible";
+          setScaleMatchStatus(nextStatus);
+          if (isSerialScaleConnected()) {
+            disconnectSerialScale()
+              .then(() => {
+                if (isMounted) setIsScaleConnected(false);
+              })
+              .catch(() => {});
+          }
+          if (compatibility.reason !== "unsupported") {
+            redirectToScaleSettings(compatibility.reason);
+          }
+          return;
+        }
+
+        redirectedPairingKeyRef.current = "";
+        setScaleMatchStatus("compatible");
+        if (!shouldAutoConnect) return;
+
+        autoConnectSerialScale(undefined, undefined, {
+          autoConnect: true,
+          selectedScale: dbSelectedScale,
+          serialSettings: scaleSettingsSummary,
+        })
+          .then((result) => {
+            if (!isMounted) return;
+            if (result?.connected) {
+              setIsScaleConnected(true);
+              setScaleConfig(getStoredSerialScaleConfig());
+              if (!result.alreadyConnected) {
+                successToast(`${dbSelectedScale} connected automatically.`);
+              }
+            } else {
+              setScaleMatchStatus("incompatible");
+              redirectToScaleSettings("not_paired");
+            }
+          })
+          .catch(() => {
+            // Keep manual scale connection available if the saved scale is offline.
+          });
+      })
+      .catch(() => {
+        if (isMounted) setScaleMatchStatus("incompatible");
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [
+    selectedDevice?.deviceid,
+    isSelectedDeviceFetching,
+    dbBaudRate,
+    dbDataBits,
+    dbParity,
+    dbStopBits,
+    dbTareCommand,
+    dbAutoTare,
+    dbAccuracy,
+    dbSelectedScale,
+    dbAutoConnect,
+    dbSelectedPrinter,
+    dbPrinterDeviceId,
+    dbPrinterAutoConnect,
+  ]);
 
   const serverSettings = selectedDevice?.serverSettings || [];
+  const isScaleAutoMode = serverSettings?.weightMode === "1";
+  const isAnalyzerAutoMode = serverSettings?.fatMode === "1";
+  const selectedMilkType = normalizeMilkType(form.milktype || member.MILKTYPE);
+  const isSnfRequired =
+    (selectedMilkType === "B" && serverSettings?.useBufSnf === "Y") ||
+    (selectedMilkType === "C" && serverSettings?.useCowSnf === "Y");
+  const isSnfValueComplete = (value) => {
+    const normalizedValue = String(value ?? "").trim();
+    return (
+      normalizedValue !== "" &&
+      !normalizedValue.endsWith(".") &&
+      Number.isFinite(Number(normalizedValue))
+    );
+  };
+  const isSnfComplete = !isSnfRequired || isSnfValueComplete(form.snf);
+  const isSnfReadyForQuantity =
+    !isSnfRequired ||
+    (isSnfComplete &&
+      (isEditRecord || isAnalyzerAutoMode || isSnfEntryFinalized));
+  canEnterQuantityRef.current = isSnfReadyForQuantity;
+  const isScaleAutoModeRef = useRef(isScaleAutoMode);
+  isScaleAutoModeRef.current = isScaleAutoMode;
+  const quantityModeLabel =
+    isScaleAutoMode && isScaleConnected ? "AUTO" : "MANUAL";
+
+  useEffect(() => {
+    if (
+      !focusQuantityAfterSnf ||
+      !isSnfReadyForQuantity ||
+      !form.rate ||
+      Number(form.rate) <= 0 ||
+      isScaleAutoMode
+    ) {
+      return;
+    }
+
+    quantityInputRef.current?.focus();
+    setFocusQuantityAfterSnf(false);
+  }, [
+    focusQuantityAfterSnf,
+    form.rate,
+    isScaleAutoMode,
+    isSnfReadyForQuantity,
+  ]);
 
   const fatBufTable = selectedDevice?.fatBufTable || [];
   const fatCowTable = selectedDevice?.fatCowTable || [];
@@ -137,8 +544,12 @@ export default function MilkEntryPage() {
   const snfBufTable = selectedDevice?.snfBufTable || {};
 
   useEffect(() => {
-    if (isDevice && deviceid) setDeviceCode(deviceid);
-  }, [isDevice, deviceid]);
+    if (isDevice && deviceid) {
+      setDeviceCode(deviceid);
+    } else if (location.state?.selectedDeviceId) {
+      setDeviceCode(location.state.selectedDeviceId);
+    }
+  }, [isDevice, deviceid, location.state?.selectedDeviceId]);
 
   useEffect(() => {
     if (isShiftSuccess && shiftData) {
@@ -165,10 +576,19 @@ export default function MilkEntryPage() {
 
     if (!fatNum || !milktype) {
       setForm((prev) => ({ ...prev, rate: "" }));
+      setRatedMilkType(normalizeMilkType(milktype));
       return;
     }
 
-    const isCow = milktype === "C";
+    const milkTypeCode = normalizeMilkType(milktype);
+    if (!milkTypeCode) {
+      setForm((prev) => ({ ...prev, rate: "" }));
+      setRatedMilkType("");
+      return;
+    }
+    setRatedMilkType(milkTypeCode);
+
+    const isCow = milkTypeCode === "C";
     const mixedMilk = serverSettings?.mixedMilk === "Y";
     const useSnf = isCow
       ? serverSettings?.useCowSnf === "Y"
@@ -226,10 +646,13 @@ export default function MilkEntryPage() {
     }
 
     // Mixed milk switching
+    let selectedMilkTypeCode = milkTypeCode;
     if (mixedMilk && !withinRange) {
       selectedTable = isCow ? bufTable : cowTable;
       currentRange = isCow ? bufRange : cowRange;
+      selectedMilkTypeCode = isCow ? "B" : "C";
     }
+    setRatedMilkType(selectedMilkTypeCode);
 
     const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
 
@@ -295,7 +718,7 @@ export default function MilkEntryPage() {
       return { fatMin, fatMax, snfMin: 0, snfMax: 0 };
     }
     const snfValues = sampleSnfArr.map((item) =>
-      parseFloat(Object.keys(item)[0])
+      parseFloat(Object.keys(item)[0]),
     );
     const snfMin = Math.min(...snfValues);
     const snfMax = Math.max(...snfValues);
@@ -322,12 +745,12 @@ export default function MilkEntryPage() {
       if (member.COMMISSIONTYPE === "N") {
         // setCommissionRate(parseFloat(serverSettings?.normalCommission || 0));
         setCommissionRate((prev) =>
-          parseFloat(serverSettings?.normalCommission || 0)
+          parseFloat(serverSettings?.normalCommission || 0),
         );
       } else {
         const index = parseInt(member.COMMISSIONTYPE) - 1;
         setCommissionRate((prev) =>
-          parseFloat(serverSettings?.specialCommission?.[index] || 0)
+          parseFloat(serverSettings?.specialCommission?.[index] || 0),
         );
       }
     } else setCommissionRate(0);
@@ -368,7 +791,15 @@ export default function MilkEntryPage() {
     // Validation logic
     let updatedValue = value;
 
+    if (name === "qty" && isScaleAutoModeRef.current) return;
+    if (name === "qty" && !canEnterQuantityRef.current) return;
+    if ((name === "fat" || name === "snf") && isAnalyzerAutoMode) return;
     if (name === "qty") setWeightMode("MANUAL");
+    if (name === "snf" && isSnfRequired) {
+      canEnterQuantityRef.current = false;
+      setIsSnfEntryFinalized(false);
+      setWeightMode("MANUAL");
+    }
 
     if (name === "code") {
       if (!/^\d{0,4}$/.test(value)) return;
@@ -384,6 +815,9 @@ export default function MilkEntryPage() {
       [name]: updatedValue,
       // Clear name and milktype while typing in "code"
       ...(name === "code" && { name: "", milktype: "" }),
+      ...(name === "snf" && isSnfRequired
+        ? { rate: "", qty: "", amount: "", totalAmount: "" }
+        : {}),
     }));
   };
 
@@ -393,10 +827,15 @@ export default function MilkEntryPage() {
     setForm(initialState); // Then reset form
     setMember({});
     setCommissionRate(0);
+    setIsSnfEntryFinalized(false);
+    setFocusQuantityAfterSnf(false);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    setIsSubmitting(true);
 
     let newRecord = {};
     let editRecord = {};
@@ -433,7 +872,7 @@ export default function MilkEntryPage() {
         SAMPLETIME: formattedTime,
         SHIFT: timePeriod,
         RECORDTYPE: "A",
-        ANALYZERMODE: "MANUAL",
+        ANALYZERMODE: isAnalyzerAutoMode ? "AUTO" : "MANUAL",
         WEIGHTMODE: weightMode,
         CLR: 0.0, // if needed calculate
         WATER: 0.0,
@@ -444,13 +883,13 @@ export default function MilkEntryPage() {
       editRecord = {
         id: form.id,
         CODE: parseInt(form.code),
-        MILKTYPE: form.milktype === "C" ? "COW" : "BUF",
+        MILKTYPE: normalizeMilkType(form.milktype) === "C" ? "COW" : "BUF",
         FAT: parseFloat(form.fat),
         SNF: parseFloat(form.snf),
         QTY: parseFloat(form.qty),
         RATE: parseFloat(form.rate),
         RECORDTYPE: "E",
-        ANALYZERMODE: "MANUAL",
+        ANALYZERMODE: analyzerMode,
         WEIGHTMODE: weightMode,
         CLR: form.clr, // if needed calculate
         WATER: form.water,
@@ -459,14 +898,28 @@ export default function MilkEntryPage() {
     }
 
     try {
+      const currentReceiptIndex = Array.isArray(shiftData)
+        ? shiftData.findIndex((record) => record._id === form.id)
+        : -1;
       const receiptData = {
         dairyName: userInfo?.dairyName || "SMARTMILK",
         receiptNo: form.id,
+        receiptSerialNo: currentReceiptIndex >= 0 ? currentReceiptIndex + 1 : 0,
         deviceCode,
         memberCode: form.code,
         memberName: form.name,
-        milkType: form.milktype,
+        milkType:
+          (ratedMilkType || normalizeMilkType(form.milktype)) === "C"
+            ? "COW"
+            : "BUF",
+        analyzerMode: isEditRecord
+          ? analyzerMode
+          : isAnalyzerAutoMode
+            ? "AUTO"
+            : "MANUAL",
+        weightMode,
         date: isEditRecord ? sampleDate : newRecord.SAMPLEDATE,
+        time: isEditRecord ? recordSampleTime : newRecord.SAMPLETIME,
         shift: isEditRecord ? sampleShift : newRecord.SHIFT,
         fat: form.fat,
         snf: form.snf,
@@ -504,7 +957,7 @@ export default function MilkEntryPage() {
         const fallbackReceiptNo = `C${deviceDigits
           .slice(-3)
           .padStart(3, "0")}${dateDigits.slice(0, 4)}${timeDigits}${String(
-          newRecord.CODE
+          newRecord.CODE,
         )
           .padStart(6, "0")
           .slice(-6)}`;
@@ -513,6 +966,7 @@ export default function MilkEntryPage() {
         await printReceipt({
           ...receiptData,
           receiptNo: savedRecordId || fallbackReceiptNo,
+          receiptSerialNo: (shiftData?.length || 0) + 1,
         });
         setForm(initialState);
         setMember({});
@@ -521,6 +975,11 @@ export default function MilkEntryPage() {
       errorToast(`Error ${isEditRecord ? "updating" : "adding"} record`);
       setForm(initialState);
       setMember({});
+    } finally {
+      setIsSnfEntryFinalized(false);
+      setFocusQuantityAfterSnf(false);
+      submitLockRef.current = false;
+      setIsSubmitting(false);
     }
 
     // alert(`Device: ${deviceCode}\nData: ` + JSON.stringify(form, null, 2));
@@ -549,6 +1008,9 @@ export default function MilkEntryPage() {
       totalAmount: totalAmount || "",
     }));
     setWeightMode(record.WEIGHTMODE === "AUTO" ? "AUTO" : "MANUAL");
+    setRecordSampleTime(record.SAMPLETIME || "");
+    setAnalyzerMode(record.ANALYZERMODE === "AUTO" ? "AUTO" : "MANUAL");
+    setIsSnfEntryFinalized(true);
     setMember(editMember);
     console.log("edit Record:", form);
     console.log("server settings", serverSettings);
@@ -557,18 +1019,87 @@ export default function MilkEntryPage() {
   const handleReset = () => {
     setIsEditRecord(false);
     setForm(initialState);
+    setRecordSampleTime("");
     setWeightMode("MANUAL");
+    setAnalyzerMode("MANUAL");
+    setIsSnfEntryFinalized(false);
+    setFocusQuantityAfterSnf(false);
   };
 
   const sendTareAfterSave = async () => {
-    if (!tareCommand) return;
+    if (!isAutoTareEnabled || !tareCommand) return;
     try {
       await sendScaleCommand(tareCommand);
     } catch (err) {
       errorToast(
         `Record saved, but the tare command was not sent: ${
           err.message || "scale connection failed"
-        }`
+        }`,
+      );
+    }
+  };
+
+  const persistScaleSettingsToDb = async (
+    overrides,
+    successMessage,
+    extra = {},
+  ) => {
+    const nextSettings = normalizeWeighingScaleSettings({
+      ...scaleSettingsSummary,
+      ...overrides,
+    });
+    const dbScaleSettings = toDbWeighingScaleSettings(nextSettings, {
+      autoConnect:
+        typeof extra.autoConnect === "boolean"
+          ? extra.autoConnect
+          : selectedScaleSettings?.autoConnect,
+      selectedScale:
+        extra.selectedScale || selectedScaleSettings?.selectedScale,
+    });
+
+    scaleAccuracyMlRef.current = nextSettings.accuracyMl;
+    setSerialScaleSettings(nextSettings);
+    setSerialScaleAccuracy(nextSettings.accuracyMl);
+
+    if (!deviceCode) return;
+
+    try {
+      const response = await editDevice({
+        id: deviceCode,
+        weighingScaleSettings: dbScaleSettings,
+      }).unwrap();
+
+      const returnedScaleSettings =
+        response?.device?.weighingScaleSettings ||
+        response?.weighingScaleSettings;
+
+      if (response?.device && returnedScaleSettings === undefined) {
+        errorToast(
+          "Weighing scale settings were sent, but the server did not persist them.",
+        );
+        return;
+      }
+
+      if (returnedScaleSettings && typeof returnedScaleSettings === "object") {
+        const missingKeys = Object.keys(dbScaleSettings).filter(
+          (key) => returnedScaleSettings[key] === undefined,
+        );
+        if (missingKeys.length > 0) {
+          errorToast(
+            `Backend did not save weighing scale fields: ${missingKeys.join(", ")}`,
+          );
+          return;
+        }
+      }
+
+      if (successMessage) {
+        successToast(successMessage);
+      }
+    } catch (err) {
+      errorToast(
+        err?.data?.error ||
+          err?.message ||
+          "Could not save weighing scale settings to database",
       );
     }
   };
@@ -577,17 +1108,33 @@ export default function MilkEntryPage() {
     setIsScaleBusy(true);
     try {
       await connectSerialScale(
-        (weight) => {
-          setForm((prev) => ({ ...prev, qty: weight }));
-          setWeightMode("AUTO");
+        undefined,
+        undefined,
+        dbBaudRate ? Number(dbBaudRate) : undefined,
+        {
+          serialSettings: selectedScaleSettings
+            ? scaleSettingsSummary
+            : undefined,
+          scaleName: dbSelectedScale || "HC-05",
         },
-        (err) => {
-          setIsScaleConnected(false);
-          errorToast(err.message || "Connection to weighing scale was lost");
-        },
-        Number(scaleBaudRate)
       );
       setIsScaleConnected(true);
+      setScaleMatchStatus("compatible");
+      const nextConfig = getStoredSerialScaleConfig();
+      setScaleConfig(nextConfig);
+      const resolvedScaleName =
+        dbSelectedScale ||
+        nextConfig?.scaleName ||
+        (nextConfig?.bluetoothServiceClassId ? "HC-05" : "");
+      if (
+        deviceCode &&
+        resolvedScaleName &&
+        resolvedScaleName !== dbSelectedScale
+      ) {
+        await persistScaleSettingsToDb({
+          selectedScale: resolvedScaleName,
+        });
+      }
       successToast("Scale connected. Weight readings will fill QTY.");
     } catch (err) {
       errorToast(err.message || "Could not connect to weighing scale");
@@ -609,11 +1156,83 @@ export default function MilkEntryPage() {
     }
   };
 
-  const handleConnectPrinter = async () => {
+  const handleReconnectSavedScale = async () => {
+    setIsScaleBusy(true);
+    try {
+      const result = await reconnectSavedSerialScale(undefined, undefined, {
+        selectedScale: dbSelectedScale || undefined,
+        serialSettings: selectedScaleSettings
+          ? scaleSettingsSummary
+          : undefined,
+        preferStoredPort: dbAutoConnect === true,
+      });
+      setIsScaleConnected(true);
+      setScaleMatchStatus("compatible");
+      if (!dbBaudRate) {
+        setScaleBaudRate(String(result.baudRate));
+      }
+      setScaleConfig(getStoredSerialScaleConfig());
+      successToast(`${dbSelectedScale || "Weighing scale"} connected.`);
+    } catch (err) {
+      errorToast(err.message || "Could not reconnect to saved weighing scale");
+    } finally {
+      setIsScaleBusy(false);
+    }
+  };
+
+  const handleConnectPrinter = async (savedDevice = null, forcePicker = false) => {
+    const activePrinterState = getBluetoothPrinterState();
+    if (!savedDevice && !forcePicker && activePrinterState.connected) {
+      setPrinterState(activePrinterState);
+      return;
+    }
+
+    const targetPrinter =
+      savedDevice ||
+      (!forcePicker && printerMatchStatus === "compatible"
+        ? savedPrinterTarget
+        : null);
+    const resolvedAutoConnect =
+      typeof dbPrinterAutoConnect === "boolean" &&
+      (!targetPrinter ||
+        !dbSelectedPrinter ||
+        targetPrinter.name === dbSelectedPrinter)
+        ? dbPrinterAutoConnect
+        : targetPrinter?.autoConnect;
+
     setIsPrinterBusy(true);
     try {
-      const name = await connectBluetoothPrinter();
-      setPrinterName(name);
+      const name = await connectBluetoothPrinter(
+        targetPrinter
+          ? {
+              deviceId: targetPrinter.id,
+              deviceName: targetPrinter.rawName || targetPrinter.name || "",
+              serviceUuid: targetPrinter.serviceUuid,
+              transport: targetPrinter.transport,
+              forcePicker,
+              autoConnect: resolvedAutoConnect,
+            }
+          : {
+              deviceName:
+                forcePicker && savedPrinterTarget?.transport === "spp"
+                  ? savedPrinterTarget.name
+                  : "",
+              serviceUuid:
+                forcePicker && savedPrinterTarget
+                  ? savedPrinterTarget.serviceUuid
+                  : null,
+              transport:
+                forcePicker && savedPrinterTarget
+                  ? savedPrinterTarget.transport
+                  : null,
+              forcePicker,
+              autoConnect:
+                typeof dbPrinterAutoConnect === "boolean"
+                  ? dbPrinterAutoConnect
+                  : true,
+            },
+      );
+      setPrinterMatchStatus("compatible");
       successToast(`Printer connected: ${name}`);
     } catch (err) {
       errorToast(err.message || "Could not connect to Bluetooth printer");
@@ -626,7 +1245,6 @@ export default function MilkEntryPage() {
     setIsPrinterBusy(true);
     try {
       await disconnectBluetoothPrinter();
-      setPrinterName("");
       successToast("Bluetooth printer disconnected");
     } catch (err) {
       errorToast(err.message || "Could not disconnect printer");
@@ -636,14 +1254,59 @@ export default function MilkEntryPage() {
   };
 
   const printReceipt = async (receiptData) => {
-    if (!printerName) return;
+    if (printerPrintLockRef.current) return;
 
+    const printKey = [
+      receiptData.receiptNo,
+      receiptData.memberCode,
+      receiptData.qty,
+      receiptData.rate,
+      receiptData.date,
+      receiptData.shift,
+    ].join("|");
+    const now = Date.now();
+    if (
+      !receiptData.isDuplicateReceipt &&
+      lastPrintRef.current.key === printKey &&
+      now - lastPrintRef.current.at < 2000
+    ) {
+      return;
+    }
+
+    printerPrintLockRef.current = true;
+    lastPrintRef.current = { key: printKey, at: now };
     setIsPrinterBusy(true);
     try {
+      let activePrinterState = getBluetoothPrinterState();
+      if (!activePrinterState.connected) {
+        const savedPrinter =
+          savedPrinterTarget || activePrinterState.storedDevices[0];
+        if (savedPrinter) {
+          await connectBluetoothPrinter({
+            deviceId: savedPrinter.id,
+            deviceName: savedPrinter.rawName || savedPrinter.name || "",
+            serviceUuid: savedPrinter.serviceUuid,
+            transport: savedPrinter.transport,
+            autoConnect: savedPrinter.autoConnect,
+          });
+        } else {
+          await autoConnectBluetoothPrinter();
+        }
+        activePrinterState = getBluetoothPrinterState();
+        setPrinterState(activePrinterState);
+      }
+
+      if (!activePrinterState.connected) {
+        throw new Error(
+          "Printer connection was lost. Reconnect the saved printer and try again.",
+        );
+      }
+
       await printMilkReceipt(receiptData);
     } catch (err) {
       errorToast(err.message || "Could not print receipt");
     } finally {
+      printerPrintLockRef.current = false;
       setIsPrinterBusy(false);
     }
   };
@@ -656,6 +1319,8 @@ export default function MilkEntryPage() {
     if (member?.CODE !== enteredCode) {
       setForm(initialState); // Clear form first if different member code
       setMember({});
+      setIsSnfEntryFinalized(false);
+      setFocusQuantityAfterSnf(false);
     }
 
     const foundMember = members.find((m) => m.CODE === enteredCode);
@@ -671,73 +1336,115 @@ export default function MilkEntryPage() {
     } else {
       setForm(initialState);
       setMember({});
+      setIsSnfEntryFinalized(false);
+      setFocusQuantityAfterSnf(false);
       errorToast(`Code ${form.code} not found`);
     }
   };
 
+  const summarizeShiftRecords = (records = []) => {
+    const totals = records.reduce(
+      (acc, rec) => {
+        const qty = Number(rec.QTY || 0);
+        const rate = Number(rec.RATE || 0);
+        const incentive = Number(rec.INCENTIVEAMOUNT || 0);
+        const fat = Number(rec.FAT || 0);
+        const snf = Number(rec.SNF || 0);
+        acc.count += 1;
+        acc.totalQty += qty;
+        acc.totalAmount += qty * rate + incentive;
+        acc.weightedFat += qty * fat;
+        acc.weightedSnf += qty * snf;
+        acc.sumFat += fat;
+        acc.sumSnf += snf;
+        return acc;
+      },
+      {
+        count: 0,
+        totalQty: 0,
+        totalAmount: 0,
+        weightedFat: 0,
+        weightedSnf: 0,
+        sumFat: 0,
+        sumSnf: 0,
+      },
+    );
+    const avgFat =
+      totals.totalQty > 0
+        ? totals.weightedFat / totals.totalQty
+        : totals.count > 0
+          ? totals.sumFat / totals.count
+          : 0;
+    const avgSnf =
+      totals.totalQty > 0
+        ? totals.weightedSnf / totals.totalQty
+        : totals.count > 0
+          ? totals.sumSnf / totals.count
+          : 0;
+
+    return {
+      count: totals.count,
+      totalQty: totals.totalQty,
+      totalAmount: totals.totalAmount,
+      avgFat,
+      avgSnf,
+    };
+  };
+
+  const shiftRecords = shiftData || [];
+  const shiftSummary = summarizeShiftRecords(shiftRecords);
+  const cowSummary = summarizeShiftRecords(
+    shiftRecords.filter((rec) => normalizeMilkType(rec.MILKTYPE) === "C"),
+  );
+  const bufSummary = summarizeShiftRecords(
+    shiftRecords.filter((rec) => normalizeMilkType(rec.MILKTYPE) === "B"),
+  );
+
   return (
-    <Container className=" device-page ">
-      <Card className="mx-4  card-header-gradient">
-        <Card.Header className="card-header-gradient">
-          <h4 className="mb-0">Milk Entry Form</h4>
+    <Container fluid className="device-page">
+      <Card className="mx-auto collection-entry-card">
+        <Card.Header className="card-header-gradient d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2">
+            <span className="collection-title-badge">
+              <FaBottleDroplet />
+            </span>
+            <div>
+              <h4 className="mb-0 fw-semibold">Milk Entry Form</h4>
+              {/* <div className="collection-header-subtitle">
+                Live Weighing &amp; Receipt Collection Console
+              </div> */}
+            </div>
+          </div>
+          <div className="collection-header-meta">
+            {deviceCode && (
+              <span className="collection-meta-pill">
+                Device: <strong>{deviceCode}</strong>
+              </span>
+            )}
+            {sampleDate && (
+              <span className="collection-meta-pill">
+                Date: <strong>{sampleDate}</strong>
+              </span>
+            )}
+            {sampleShift && (
+              <span className="collection-meta-pill">
+                Shift: <strong>{sampleShift}</strong>
+              </span>
+            )}
+          </div>
         </Card.Header>
-        <Card.Body
-          style={{
-            backgroundColor: "#f9f9f9",
-          }}
-        >
-          <div className="d-flex flex-wrap justify-content-center align-items-end gap-2 mb-3">
-            {isSerialScaleSupported() ? (
-              <>
-                <Form.Group>
-                  <Form.Label htmlFor="tare-command" className="small mb-1">
-                    Tare command
-                  </Form.Label>
-                  <Form.Control
-                    id="tare-command"
-                    type="text"
-                    aria-label="Single-letter tare command"
-                    value={tareCommand}
-                    maxLength={1}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (value === "" || /^[a-z]$/i.test(value)) {
-                        setTareCommand(value);
-                      }
-                    }}
-                    style={{ width: 90 }}
-                    autoComplete="off"
-                  />
-                </Form.Group>
-                {!isScaleConnected && (
-                  <Form.Group>
-                    <Form.Label
-                      htmlFor="scale-baud-rate"
-                      className="small mb-1"
-                    >
-                      Baud rate
-                    </Form.Label>
-                    <Form.Select
-                      id="scale-baud-rate"
-                      size="sm"
-                      aria-label="Weighing scale baud rate"
-                      value={scaleBaudRate}
-                      onChange={(event) =>
-                        setScaleBaudRate(event.target.value)
-                      }
-                      disabled={isScaleBusy}
-                      style={{ width: 130 }}
-                    >
-                      {[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map(
-                        (baudRate) => (
-                          <option key={baudRate} value={baudRate}>
-                            {baudRate} baud
-                          </option>
-                        )
-                      )}
-                    </Form.Select>
-                  </Form.Group>
-                )}
+        <Card.Body className="collection-entry-body">
+          <div className="collection-device-controls d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <span className="collection-toolbar-title">
+              <span
+                className={`collection-status-dot ${
+                  isScaleConnected || printerName ? "connected" : "offline"
+                }`}
+              />
+              Hardware Connections
+            </span>
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              {isSerialScaleSupported() ? (
                 <Button
                   type="button"
                   size="sm"
@@ -748,55 +1455,301 @@ export default function MilkEntryPage() {
                   onClick={
                     isScaleConnected
                       ? handleDisconnectScale
-                      : handleConnectScale
+                      : scaleMatchStatus === "compatible"
+                        ? handleReconnectSavedScale
+                        : handleConnectScale
                   }
                 >
                   <FaWeightHanging className="me-1" />
                   {isScaleBusy
                     ? "Connecting..."
                     : isScaleConnected
-                      ? `Disconnect Scale (${scaleBaudRate})`
-                      : "Connect Weighing Scale"}
-                </Button>
-              </>
-            ) : (
-              <small className="text-muted align-self-center">
-                Scale connection requires Chrome or Edge.
-              </small>
-            )}
-            {isBluetoothPrinterSupported() &&
-              (printerName ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline-secondary"
-                  disabled={isPrinterBusy}
-                  onClick={handleDisconnectPrinter}
-                >
-                  <FaPrint className="me-1" />
-                  Disconnect ({printerName})
+                      ? `Disconnect ${dbSelectedScale || "Scale"}${
+                          scaleBaudRate ? ` (${scaleBaudRate})` : ""
+                        }`
+                      : scaleMatchStatus === "compatible" && dbSelectedScale
+                        ? `Connect ${dbSelectedScale}`
+                        : dbSelectedScale
+                          ? `Pair ${dbSelectedScale} from List`
+                          : "Select & Pair Scale"}
                 </Button>
               ) : (
+                <small className="text-muted align-self-center">
+                  Scale connection requires Chrome or Edge.
+                </small>
+              )}
+              {isBluetoothPrinterSupported() &&
+                (printerName ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline-secondary"
+                    disabled={isPrinterBusy}
+                    onClick={handleDisconnectPrinter}
+                  >
+                    <FaPrint className="me-1" />
+                    Disconnect ({printerName})
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline-primary"
+                    disabled={
+                      isPrinterBusy || printerState.status === "reconnecting"
+                    }
+                    onClick={() =>
+                      handleConnectPrinter(
+                        null,
+                        Boolean(
+                          savedPrinterLabel &&
+                            printerMatchStatus === "not_paired",
+                        ),
+                      )
+                    }
+                  >
+                    <FaPrint className="me-1" />
+                    {isPrinterBusy
+                      ? "Connecting..."
+                      : printerState.status === "reconnecting"
+                        ? "Auto-connecting..."
+                        : "Connect Printer"}
+                  </Button>
+                ))}
+            </div>
+          </div>
+          {isBluetoothPrinterSupported() &&
+            !printerState.connected &&
+            printerState.storedDevices
+              .filter(
+                (savedDevice) =>
+                  savedDevice.autoConnect === false ||
+                  (dbPrinterAutoConnect === false &&
+                    dbPrinterSettings?.selectedPrinter === savedDevice.name),
+              )
+              .map((savedDevice) => (
+                <Alert
+                  key={`printer-prompt-${getStoredDeviceKey(savedDevice)}`}
+                  variant="warning"
+                  className="collection-connect-alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                >
+                  <span className="fw-semibold">
+                    Auto-connect is off. Please connect {savedDevice.name}.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline-dark"
+                    className="py-1 px-3 fw-semibold"
+                    disabled={
+                      isPrinterBusy || printerState.status === "reconnecting"
+                    }
+                    onClick={() => handleConnectPrinter(savedDevice)}
+                  >
+                    Connect {savedDevice.name}
+                  </Button>
+                </Alert>
+              ))}
+          {isSerialScaleSupported() &&
+            !isScaleConnected &&
+            scaleMatchStatus === "compatible" &&
+            dbAutoConnect === false &&
+            dbSelectedScale && (
+              <Alert
+                variant="warning"
+                className="collection-connect-alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+              >
+                <span className="fw-semibold">
+                  Auto-connect is off. Please connect {dbSelectedScale}.
+                </span>
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline-primary"
-                  disabled={isPrinterBusy}
-                  onClick={handleConnectPrinter}
+                  variant="outline-dark"
+                  className="py-1 px-3 fw-semibold"
+                  disabled={isScaleBusy}
+                  onClick={handleReconnectSavedScale}
                 >
-                  <FaPrint className="me-1" />
-                  {isPrinterBusy ? "Connecting..." : "Connect Printer"}
+                  Connect {dbSelectedScale}
                 </Button>
-              ))}
+              </Alert>
+            )}
+          <div className="collection-saved-row d-flex flex-wrap justify-content-center align-items-center gap-2 mb-3">
+            <small className="text-muted fw-semibold">
+              Weighing Scale Settings:
+            </small>
+            {!deviceCode ? (
+              <small className="text-muted">
+                Select a device to load weighing scale settings from DB.
+              </small>
+            ) : isSelectedDeviceFetching && !selectedScaleSettings ? (
+              <small className="text-muted">
+                Loading weighing scale settings...
+              </small>
+            ) : !selectedScaleSettings ? (
+              <small className="text-muted">
+                No weighing scale settings saved in DB for this device.
+              </small>
+            ) : (
+              <div className="d-inline-flex flex-wrap align-items-center gap-2 border rounded px-2 py-1 bg-white">
+                <span
+                  className={`badge ${
+                    isScaleConnected ? "bg-success" : "bg-secondary"
+                  }`}
+                >
+                  {dbSelectedScale || "—"}
+                  {isScaleConnected ? " (Connected)" : ""}
+                </span>
+                <div className="collection-scale-spec-list">
+                  <span className="collection-spec-chip">
+                    Scale: <strong>{dbSelectedScale || "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Baud: <strong>{dbBaudRate ?? "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Data: <strong>{dbDataBits ?? "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Parity: <strong>{dbParity ?? "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Stop: <strong>{dbStopBits ?? "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Accuracy:{" "}
+                    <strong>
+                      {dbAccuracy !== undefined &&
+                      dbAccuracy !== null &&
+                      dbAccuracy !== ""
+                        ? `${dbAccuracy} mL`
+                        : "—"}
+                    </strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Tare: <strong>{dbTareCommand || "—"}</strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Auto Tare:{" "}
+                    <strong>
+                      {typeof dbAutoTare === "boolean"
+                        ? dbAutoTare
+                          ? "On"
+                          : "Off"
+                        : "—"}
+                    </strong>
+                  </span>
+                  <span className="collection-spec-chip">
+                    Auto Connect:{" "}
+                    <strong>
+                      {typeof dbAutoConnect === "boolean"
+                        ? dbAutoConnect
+                          ? "On"
+                          : "Off"
+                        : "—"}
+                    </strong>
+                  </span>
+                </div>
+                {isSerialScaleSupported() && !isScaleConnected && (
+                  <>
+                    {scaleMatchStatus === "no_scale_selected" ? (
+                      <>
+                        <small className="text-warning fw-semibold">
+                          No weighing scale selected. Please select a scale from
+                          the list to pair.
+                        </small>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline-primary"
+                          className="py-0 px-2"
+                          disabled={isScaleBusy}
+                          onClick={handleConnectScale}
+                        >
+                          Select Scale from List
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline-warning"
+                          className="py-0 px-2"
+                          onClick={() =>
+                            navigate("/settings", {
+                              state: {
+                                activeTab: "weighing-scale",
+                                returnTo: "/collection",
+                                selectedDeviceId: deviceCode,
+                                reason: "no_scale_selected",
+                              },
+                            })
+                          }
+                        >
+                          Go to Scale Settings
+                        </Button>
+                      </>
+                    ) : scaleMatchStatus === "incompatible" ? (
+                      <>
+                        <small className="text-warning fw-semibold">
+                          Saved scale "{dbSelectedScale}" is not paired or not
+                          compatible with available Bluetooth devices. Please
+                          select from the list to pair.
+                        </small>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline-primary"
+                          className="py-0 px-2"
+                          disabled={isScaleBusy}
+                          onClick={handleConnectScale}
+                        >
+                          Select from List
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline-warning"
+                          className="py-0 px-2"
+                          onClick={() =>
+                            navigate("/settings", {
+                              state: {
+                                activeTab: "weighing-scale",
+                                returnTo: "/collection",
+                                selectedDeviceId: deviceCode,
+                                reason: "incompatible_name",
+                                savedScaleName: dbSelectedScale,
+                              },
+                            })
+                          }
+                        >
+                          Go to Scale Settings
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline-success"
+                        className="py-0 px-2"
+                        disabled={isScaleBusy}
+                        onClick={handleReconnectSavedScale}
+                      >
+                        Connect {dbSelectedScale || "Scale"}
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
           {isDairy && (
-            <div
-              className="d-flex flex-row align-items-center gap-2 mb-3"
-              style={{ maxWidth: 400, margin: "0 auto" }}
-            >
+            <div className="collection-device-picker d-flex flex-row align-items-center gap-3 mb-3">
               <Form.Label
-                className="fw-bold mb-0"
-                style={{ color: "black", minWidth: 70 }}
+                className="fw-bold mb-0 text-secondary"
+                style={{
+                  minWidth: 72,
+                  fontSize: "0.82rem",
+                  textTransform: "uppercase",
+                }}
               >
                 Device
               </Form.Label>
@@ -812,42 +1765,37 @@ export default function MilkEntryPage() {
                     {dev.deviceid}
                   </option>
                 ))}
-                ))}
               </Form.Select>
               {isDairyLoading && (
-                <div className="text-center text-secondary mt-2">
+                <div className="text-center text-secondary small">
                   Loading devices...
                 </div>
               )}
             </div>
           )}
           {!deviceCode ? (
-            <Alert variant="info">
+            <Alert variant="info" className="mb-0">
               Please select a device to do milk collection
             </Alert>
           ) : members?.length === 0 ? (
-            <Alert variant="warning">No members added for this device.</Alert>
+            <Alert variant="warning" className="mb-0">
+              No members added for this device.
+            </Alert>
           ) : (
             <Form onSubmit={handleSubmit}>
-              <Card
-                className="mb-4"
-                style={{
-                  borderRadius: 14,
-                  boxShadow: "0 2px 12px rgba(0,0,0,0.08)",
-                }}
-              >
+              <Card className="collection-record-card mb-2">
                 <Card.Body>
-                  <Row className="mb-3 g-4">
-                    <Col
-                      md={3}
-                      className="d-flex flex-column align-items-center"
-                    >
+                  <div className="collection-form-section-title">
+                    Member Details
+                  </div>
+                  <Row className="mb-3 g-3">
+                    <Col xs={12} sm={6} md={3} className="collection-field-col">
                       <Form.Group>
-                        <Form.Label className="mb-1 fw-bold text-center d-block">
+                        <Form.Label className="mb-1 fw-bold d-block">
                           Code
                         </Form.Label>
-                        <InputGroup className="code-group w-auto">
-                          <InputGroup.Text className="fs-6 code-toggle-color">
+                        <InputGroup className="code-group">
+                          <InputGroup.Text className="code-toggle-color">
                             <FaUser />
                           </InputGroup.Text>
                           <Form.Control
@@ -868,16 +1816,18 @@ export default function MilkEntryPage() {
 
                     {form.milktype && (
                       <Col
+                        xs={12}
+                        sm={6}
                         md={3}
-                        className="d-flex flex-column align-items-center"
+                        className="collection-field-col"
                       >
-                        <Form.Group className="w-100 text-center">
+                        <Form.Group className="w-100">
                           <Form.Label className="mb-1 fw-bold d-block">
                             Milk Type
                           </Form.Label>
 
-                          <InputGroup className="code-group justify-content-center w-auto">
-                            <InputGroup.Text className="fs-6 code-toggle-color">
+                          <InputGroup className="code-group">
+                            <InputGroup.Text className="code-toggle-color">
                               <FaTint />
                             </InputGroup.Text>
                             <Form.Control
@@ -893,18 +1843,17 @@ export default function MilkEntryPage() {
                       </Col>
                     )}
                     {form.name && (
-                      <Col md={3}>
+                      <Col xs={12} md={6} className="collection-field-col">
                         <Form.Group>
-                          <Form.Label className="mb-1 fw-bold text-center d-block">
-                            Member Name
+                          <Form.Label className="mb-1 fw-bold d-block">
+                            Name
                           </Form.Label>
-
-                          <InputGroup className="code-group w-auto">
-                            <InputGroup.Text className="  fs-6 code-toggle-color">
+                          <InputGroup className="code-group">
+                            <InputGroup.Text className="code-toggle-color">
                               <FaUser />
                             </InputGroup.Text>
                             <Form.Control
-                              className=" base-code-input text-muted"
+                              className="base-code-input text-muted member-name-input"
                               type="text"
                               name="name"
                               value={form.name}
@@ -918,277 +1867,321 @@ export default function MilkEntryPage() {
                   </Row>
 
                   {form.code && form.milktype && (
-                    <Row className="mb-4 g-4">
-                      <Col
-                        md={3}
-                        className="d-flex flex-column align-items-center"
-                      >
-                        <Form.Group>
-                          <Form.Label className="mb-1 fw-bold text-center d-block">
-                            FAT
-                          </Form.Label>
-                          <InputGroup className="code-group w-auto">
-                            <Form.Control
-                              className="base-fat-input base-code-input-sm"
-                              type="text"
-                              name="fat"
-                              value={form.fat}
-                              onChange={handleChange}
-                              onBlur={(e) => {
-                                const num = parseFloat(
-                                  e.target.value || 0
-                                ).toFixed(1);
-                                setForm((prev) => ({ ...prev, fat: num }));
-                              }}
-                              disabled={!deviceCode}
-                              // placeholder="e.g. 04.5"
-                            />
-                            <InputGroup.Text className="fs-6 code-toggle-color">
-                              <FaPercent />
-                            </InputGroup.Text>
-                          </InputGroup>
-                        </Form.Group>
-                      </Col>
-                      {((serverSettings?.useBufSnf === "Y" &&
-                        member.MILKTYPE === "B") ||
-                        (serverSettings?.useCowSnf === "Y" &&
-                          member.MILKTYPE === "C")) && (
+                    <>
+                      <div className="collection-form-section-title">
+                        Milk Analysis & Rate
+                      </div>
+                      <Row className="mb-3 g-3">
                         <Col
+                          xs={12}
+                          sm={6}
                           md={3}
-                          className="d-flex flex-column align-items-center"
+                          className="collection-field-col"
                         >
                           <Form.Group>
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              SNF
+                            <Form.Label className="mb-1 fw-bold d-block">
+                              FAT
                             </Form.Label>
-                            <InputGroup className="code-group w-auto">
+                            <InputGroup className="code-group">
                               <Form.Control
                                 className="base-fat-input base-code-input-sm"
                                 type="text"
-                                name="snf"
-                                value={form.snf}
+                                name="fat"
+                                value={form.fat}
                                 onChange={handleChange}
                                 onBlur={(e) => {
                                   const num = parseFloat(
-                                    e.target.value || 0
+                                    e.target.value || 0,
                                   ).toFixed(1);
-                                  setForm((prev) => ({ ...prev, snf: num }));
+                                  setForm((prev) => ({ ...prev, fat: num }));
                                 }}
-                                disabled={!deviceCode}
-                                // placeholder="e.g. 04.5"
+                                disabled={!deviceCode || isAnalyzerAutoMode}
                               />
-                              <InputGroup.Text className="fs-6 code-toggle-color">
+                              <InputGroup.Text className="code-toggle-color">
                                 <FaPercent />
                               </InputGroup.Text>
                             </InputGroup>
+                            {isAnalyzerAutoMode && (
+                              <Form.Text className="text-muted">
+                                AUTO mode: waiting for analyzer data.
+                              </Form.Text>
+                            )}
                           </Form.Group>
                         </Col>
-                      )}
-                      {form.clr && (
+                        {isSnfRequired && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group>
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                SNF
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <Form.Control
+                                  className="base-fat-input base-code-input-sm"
+                                  type="text"
+                                  name="snf"
+                                  value={form.snf}
+                                  onChange={handleChange}
+                                  onBlur={(e) => {
+                                    const value = e.target.value.trim();
+                                    if (
+                                      !value ||
+                                      !Number.isFinite(Number(value))
+                                    ) {
+                                      return;
+                                    }
+                                    const num = parseFloat(value).toFixed(1);
+                                    setIsSnfEntryFinalized(true);
+                                    setFocusQuantityAfterSnf(true);
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      snf: num,
+                                      ...(prev.snf !== num && {
+                                        rate: "",
+                                        qty: "",
+                                        amount: "",
+                                        totalAmount: "",
+                                      }),
+                                    }));
+                                  }}
+                                  disabled={!deviceCode || isAnalyzerAutoMode}
+                                />
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaPercent />
+                                </InputGroup.Text>
+                              </InputGroup>
+                              {!isSnfReadyForQuantity && (
+                                <Form.Text className="text-muted">
+                                  {isAnalyzerAutoMode
+                                    ? "Waiting for analyzer data before quantity can be entered."
+                                    : "Finish SNF entry and leave the field before quantity appears."}
+                                </Form.Text>
+                              )}
+                            </Form.Group>
+                          </Col>
+                        )}
+                        {form.fat && form.rate && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group>
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                RATE
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaRupeeSign />
+                                </InputGroup.Text>
+                                <Form.Control
+                                  className="base-code-input base-code-input-sm"
+                                  type="text"
+                                  name="rate"
+                                  value={form.rate}
+                                  readOnly
+                                  disabled
+                                />
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
+                        {form.clr && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group>
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                CLR
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <Form.Control
+                                  className="base-fat-input base-code-input-sm"
+                                  type="text"
+                                  name="clr"
+                                  value={form.clr}
+                                  readOnly
+                                />
+                                <InputGroup.Text className="code-toggle-color">
+                                  %
+                                </InputGroup.Text>
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
+                      </Row>
+                    </>
+                  )}
+
+                  {form.code && form.rate && isSnfReadyForQuantity && (
+                    <>
+                      <div className="collection-form-section-title">
+                        Quantity & Settlement
+                      </div>
+                      <Row className="align-items-start mb-2 g-3">
                         <Col
-                          md={3}
-                          className="d-flex flex-column align-items-center"
+                          xs={12}
+                          sm={6}
+                          md={commissionRate > 0 ? 3 : 4}
+                          className="collection-field-col"
                         >
                           <Form.Group>
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              CLR
+                            <Form.Label className="mb-1 fw-bold d-block">
+                              QTY ({quantityModeLabel})
                             </Form.Label>
-                            <InputGroup className="code-group w-auto">
-                              <Form.Control
-                                className="base-fat-input base-code-input-sm"
-                                type="text"
-                                name="clr"
-                                value={form.clr}
-                                readOnly
-                                // plaintext
-                              />
-                              <InputGroup.Text className="fs-6 code-toggle-color">
-                                %
-                              </InputGroup.Text>
-                            </InputGroup>
-                          </Form.Group>
-                        </Col>
-                      )}
-                      {form.fat && form.rate && (
-                        <Col
-                          md={3}
-                          className="d-flex flex-column align-items-center"
-                        >
-                          <Form.Group>
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              RATE
-                            </Form.Label>
-                            <InputGroup className="code-group w-auto">
-                              <InputGroup.Text className="fs-6 code-toggle-color">
-                                <FaRupeeSign />
+                            <InputGroup className="code-group">
+                              <InputGroup.Text className="code-toggle-color">
+                                <FaBottleDroplet />
                               </InputGroup.Text>
                               <Form.Control
                                 className="base-code-input base-code-input-sm"
                                 type="text"
-                                name="rate"
-                                value={form.rate}
-                                readOnly
-                                disabled
-                                // plaintext
+                                name="qty"
+                                ref={quantityInputRef}
+                                value={form.qty}
+                                onBlur={(e) => {
+                                  if (isScaleAutoModeRef.current) return;
+                                  const num = parseFloat(
+                                    e.target.value || 0,
+                                  ).toFixed(2);
+
+                                  setForm((prev) => ({ ...prev, qty: num }));
+                                }}
+                                onChange={handleChange}
+                                disabled={
+                                  !deviceCode ||
+                                  isScaleAutoMode ||
+                                  !isSnfReadyForQuantity
+                                }
+                                readOnly={isScaleAutoMode}
                               />
                             </InputGroup>
+                            {isScaleAutoMode && !isScaleConnected && (
+                              <Form.Text className="text-danger">
+                                Please connect the weighing scale to enter
+                                quantity.
+                              </Form.Text>
+                            )}
                           </Form.Group>
                         </Col>
-                      )}
-                    </Row>
-                  )}
 
-                  {form.code && form.rate && (
-                    <Row className="align-items-end mb-4 g-4">
-                      <Col
-                        md={commissionRate > 0 ? 3 : 4}
-                        className="d-flex flex-column align-items-center"
-                      >
-                        <Form.Group>
-                          <Form.Label className="mb-1 fw-bold text-center d-block">
-                            QTY
-                          </Form.Label>
-                          <InputGroup className="code-group w-auto">
-                            <InputGroup.Text className="fs-6 code-toggle-color">
-                              <FaBottleDroplet />
-                            </InputGroup.Text>
-                            <Form.Control
-                              className="base-code-input base-code-input-sm"
-                              type="text"
-                              name="qty"
-                              value={form.qty}
-                              onBlur={(e) => {
-                                const num = parseFloat(
-                                  e.target.value || 0
-                                ).toFixed(2);
+                        {form.qty && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group controlId="formAmount">
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                AMOUNT
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaRupeeSign />
+                                </InputGroup.Text>
+                                <Form.Control
+                                  className="base-code-input base-code-input-sm text-muted"
+                                  type="text"
+                                  name="amount"
+                                  value={form.amount}
+                                  readOnly
+                                  disabled
+                                />
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
 
-                                setForm((prev) => ({ ...prev, qty: num }));
-                              }}
-                              onChange={handleChange}
-                              disabled={!deviceCode}
-                              // placeholder="e.g. 123.45"
-                            />
-                          </InputGroup>
-                        </Form.Group>
-                      </Col>
+                        {serverSettings?.commissionType === "Y" && form.qty && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group controlId="formIncentive">
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                {`Incentive (${commissionRate.toFixed(2)}/Ltr)`}
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaGift />
+                                </InputGroup.Text>
+                                <Form.Control
+                                  className="base-code-input base-code-input-sm text-muted"
+                                  type="text"
+                                  name="incentive"
+                                  value={form.incentive}
+                                  readOnly
+                                  disabled
+                                />
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
 
-                      {form.qty && (
-                        <Col
-                          md={3}
-                          className="d-flex flex-column align-items-center"
-                        >
-                          <Form.Group controlId="formAmount">
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              AMOUNT
-                            </Form.Label>
-                            <InputGroup className="code-group w-auto">
-                              <InputGroup.Text className="fs-6 code-toggle-color">
-                                <FaRupeeSign />
-                              </InputGroup.Text>
-                              <Form.Control
-                                className="base-code-input base-code-input-sm text-muted  "
-                                type="text"
-                                name="amount"
-                                value={form.amount}
-                                readOnly
-                                disabled
-                              />
-                            </InputGroup>
-                          </Form.Group>
-                        </Col>
-                      )}
-
-                      {serverSettings?.commissionType === "Y" && form.qty && (
-                        <Col
-                          md={3}
-                          className="d-flex flex-column align-items-center"
-                        >
-                          <Form.Group controlId="formAmount">
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              {`Incentive (${commissionRate.toFixed(2)}/Ltr)`}
-                            </Form.Label>
-                            <InputGroup className="code-group w-auto">
-                              <InputGroup.Text className="fs-6 code-toggle-color">
-                                <FaGift />
-                              </InputGroup.Text>
-                              <Form.Control
-                                className="base-code-input base-code-input-sm text-muted  "
-                                type="text"
-                                name="incentive"
-                                value={form.incentive}
-                                readOnly
-                                disabled
-                              />
-                            </InputGroup>
-                          </Form.Group>
-                        </Col>
-                      )}
-
-                      {parseFloat(form.incentive) > 0 && (
-                        <Col
-                          md={3}
-                          className="d-flex flex-column align-items-center"
-                        >
-                          <Form.Group controlId="formAmount">
-                            <Form.Label className="mb-1 fw-bold text-center d-block">
-                              Grand Total
-                            </Form.Label>
-                            <InputGroup className="code-group w-auto">
-                              <InputGroup.Text className="fs-6 code-toggle-color">
-                                <FaRupeeSign />
-                              </InputGroup.Text>
-                              <Form.Control
-                                className="base-code-input base-code-input-sm text-muted  "
-                                type="text"
-                                name="totalAmount"
-                                value={(
-                                  (parseFloat(form.incentive) || 0) +
-                                  (parseFloat(form.amount) || 0)
-                                ).toFixed(2)}
-                                readOnly
-                                disabled
-                              />
-                            </InputGroup>
-                          </Form.Group>
-                        </Col>
-                      )}
-                    </Row>
+                        {parseFloat(form.incentive) > 0 && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group controlId="formTotalAmount">
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                Grand Total
+                              </Form.Label>
+                              <InputGroup className="code-group collection-total-group">
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaRupeeSign />
+                                </InputGroup.Text>
+                                <Form.Control
+                                  className="base-code-input base-code-input-sm collection-total-input"
+                                  type="text"
+                                  name="totalAmount"
+                                  value={(
+                                    (parseFloat(form.incentive) || 0) +
+                                    (parseFloat(form.amount) || 0)
+                                  ).toFixed(2)}
+                                  readOnly
+                                  disabled
+                                />
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
+                      </Row>
+                    </>
                   )}
                 </Card.Body>
                 <Card.Footer>
-                  {/* <div className="d-flex justify-content-center gap-3 mt-4"> */}
-                  <div className="d-flex justify-content-center gap-3 mt-2">
-                    <Button
-                      style={{
-                        background:
-                          "linear-gradient(135deg, #28a745 0%, #20c997 100%)",
-                        color: "whitesmoke",
-                        fontWeight: "500",
-                        border: "none",
-                        borderRadius: 8,
-                        boxShadow: "0 2px 8px rgba(40,167,69,0.08)",
-                      }}
-                      type="submit"
-                      variant="primary"
-                      disabled={!form.code || form.amount <= 0}
-                    >
-                      {isEditRecord ? "Edit Record" : "Add Record"}
-                    </Button>
+                  <div className="d-flex justify-content-end gap-2">
                     <Button
                       type="button"
-                      style={{
-                        background:
-                          "linear-gradient(135deg, #dc3545 0%, #e83e8c 100%)",
-                        color: "whitesmoke",
-                        fontSize: "1.0em",
-                        fontWeight: "500",
-                      }}
+                      variant="outline-secondary"
+                      className="collection-reset-btn"
                       onClick={handleReset}
                     >
                       Reset
                     </Button>
+                    <Button
+                      className="collection-submit-btn"
+                      type="submit"
+                      variant="primary"
+                      disabled={!form.code || form.amount <= 0 || isSubmitting}
+                    >
+                      {isEditRecord ? "Edit Record" : "Add Record"}
+                    </Button>
                   </div>
-                  {/* </div> */}
                 </Card.Footer>
               </Card>
             </Form>
@@ -1206,37 +2199,110 @@ export default function MilkEntryPage() {
         !isShiftFetching &&
         isShiftSuccess &&
         shiftData?.length > 0 && (
-          <Card
-            className="m-4"
-            style={{
-              background: "linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)",
-              boxShadow: "0 4px 24px rgba(0,0,0,0.08)",
-              borderRadius: 18,
-            }}
-          >
-            <Card.Header className="card-header-gradient d-flex flex-column flex-md-row justify-content-between align-items-md-center align-items-start gap-2">
-              <div className="text-center text-md-start flex-grow-1 w-100 w-md-auto">
-                <strong>Device Code:</strong> {deviceCode}
+          <Card className="collection-table-card mt-4">
+            <Card.Header className="card-header-gradient d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div className="d-flex align-items-center gap-2 fw-semibold">
+                <span className="collection-title-badge">
+                  <FaTint />
+                </span>
+                <div>
+                  <div>Detailed Shift Data</div>
+                  <div className="collection-header-subtitle">
+                    Device {deviceCode} • {sampleDate} ({sampleShift})
+                  </div>
+                </div>
               </div>
-              <div className="d-flex flex-row justify-content-between w-100 w-md-auto">
-                <div className="text-center me-2">
-                  <strong>Date:</strong> {sampleDate}
-                </div>
-                <div className="text-end">
-                  <strong>Shift:</strong> {sampleShift}
-                </div>
+              <div className="collection-header-meta">
+                <span className="collection-meta-pill">
+                  Samples: <strong>{shiftSummary.count}</strong>
+                </span>
+
+                <span className="collection-meta-pill">
+                  Avg FAT: <strong>{shiftSummary.avgFat.toFixed(1)} %</strong>
+                </span>
+                <span className="collection-meta-pill">
+                  Avg SNF: <strong>{shiftSummary.avgSnf.toFixed(1)} %</strong>
+                </span>
+                <span className="collection-meta-pill">
+                  Total Qty:{" "}
+                  <strong>{shiftSummary.totalQty.toFixed(2)} L</strong>
+                </span>
+                <span className="collection-meta-pill collection-meta-pill-highlight">
+                  Total Amount:{" "}
+                  <strong>Rs. {shiftSummary.totalAmount.toFixed(2)}</strong>
+                </span>
               </div>
             </Card.Header>
             <Card.Body className="p-0">
-              <div className="table-responsive d-flex justify-content-center m-4">
-                <table className="table table-bordered table-hover align-middle text-center">
-                  <thead className="table-primary">
+              <div className="collection-breakdown-bar">
+                <div className="collection-breakdown-card cow">
+                  <span className="collection-milk-pill">COW</span>
+                  <div className="collection-breakdown-metrics">
+                    <div className="collection-breakdown-metrics-row">
+                      <span className="collection-spec-chip">
+                        Samples: <strong>{cowSummary.count}</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Avg FAT:{" "}
+                        <strong>{cowSummary.avgFat.toFixed(1)} %</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Avg SNF:{" "}
+                        <strong>{cowSummary.avgSnf.toFixed(1)} %</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Qty: <strong>{cowSummary.totalQty.toFixed(2)} L</strong>
+                      </span>
+                    </div>
+                    <div className="collection-breakdown-metrics-row">
+                      <span className="collection-spec-chip">
+                        Total Amount:{" "}
+                        <strong className="collection-amount-strong">
+                          Rs. {cowSummary.totalAmount.toFixed(2)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="collection-breakdown-card buf">
+                  <span className="collection-milk-pill buf">BUF</span>
+                  <div className="collection-breakdown-metrics">
+                    <div className="collection-breakdown-metrics-row">
+                      <span className="collection-spec-chip">
+                        Samples: <strong>{bufSummary.count}</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Avg FAT:{" "}
+                        <strong>{bufSummary.avgFat.toFixed(1)} %</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Avg SNF:{" "}
+                        <strong>{bufSummary.avgSnf.toFixed(1)} %</strong>
+                      </span>
+                      <span className="collection-spec-chip">
+                        Qty: <strong>{bufSummary.totalQty.toFixed(2)} L</strong>
+                      </span>
+                    </div>
+                    <div className="collection-breakdown-metrics-row">
+                      <span className="collection-spec-chip">
+                        Total Amount:{" "}
+                        <strong className="collection-amount-strong">
+                          Rs. {bufSummary.totalAmount.toFixed(2)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="collection-table-wrap table-responsive">
+                <table className="collection-transactions-table table table-bordered table-hover align-middle text-center">
+                  <thead>
                     <tr>
                       <th>#</th>
                       <th>CODE</th>
                       <th>MILK</th>
                       <th>FAT %</th>
-                      <th>SNF</th>
+                      <th>SNF %</th>
                       <th>CLR</th>
                       <th>Quantity</th>
                       <th>Rate</th>
@@ -1255,8 +2321,18 @@ export default function MilkEntryPage() {
                         }
                       >
                         <td>{index + 1}</td>
-                        <td>{record.CODE}</td>
-                        <td>{record.MILKTYPE}</td>
+                        <td className="fw-semibold">{record.CODE}</td>
+                        <td>
+                          <span
+                            className={`collection-milk-pill ${
+                              normalizeMilkType(record.MILKTYPE) === "B"
+                                ? "buf"
+                                : ""
+                            }`}
+                          >
+                            {record.MILKTYPE}
+                          </span>
+                        </td>
                         <td>{record.FAT.toFixed(1)}</td>
                         <td>{record.SNF.toFixed(1)}</td>
                         <td>{record.CLR}</td>
@@ -1264,13 +2340,13 @@ export default function MilkEntryPage() {
                         <td>{record.RATE.toFixed(2)}</td>
                         <td>{(record.QTY * record.RATE).toFixed(2)}</td>
                         <td>{record.INCENTIVEAMOUNT.toFixed(2)}</td>
-                        <td>
+                        <td className="collection-amount-strong">
                           {(
                             record.QTY * record.RATE +
                             record.INCENTIVEAMOUNT
                           ).toFixed(2)}
                         </td>
-                        <td className="d-flex align-items-center gap-2">
+                        <td className="collection-actions-cell">
                           {printerName && (
                             <button
                               type="button"
@@ -1280,16 +2356,20 @@ export default function MilkEntryPage() {
                                 printReceipt({
                                   dairyName: userInfo?.dairyName || "SMARTMILK",
                                   receiptNo: record._id,
+                                  receiptSerialNo: index + 1,
                                   deviceCode,
                                   memberCode: record.CODE,
                                   memberName:
                                     members.find(
                                       (member) =>
                                         Number(member.CODE) ===
-                                        Number(record.CODE)
+                                        Number(record.CODE),
                                     )?.MEMBERNAME || "",
                                   milkType: record.MILKTYPE,
+                                  analyzerMode: record.ANALYZERMODE,
+                                  weightMode: record.WEIGHTMODE,
                                   date: record.SAMPLEDATE || sampleDate,
+                                  time: record.SAMPLETIME || "",
                                   shift: record.SHIFT || sampleShift,
                                   fat: record.FAT,
                                   snf: record.SNF,
@@ -1300,6 +2380,7 @@ export default function MilkEntryPage() {
                                     record.QTY * record.RATE +
                                     record.INCENTIVEAMOUNT,
                                   isEdited: record.RECORDTYPE === "E",
+                                  isDuplicateReceipt: true,
                                 })
                               }
                             >
@@ -1333,7 +2414,11 @@ export default function MilkEntryPage() {
         !isShiftFetching &&
         isShiftSuccess &&
         shiftData?.length === 0 && (
-          <Alert variant="info" className="m-4">
+          <Alert
+            variant="info"
+            className="mx-auto mt-3"
+            style={{ maxWidth: 1240 }}
+          >
             No collections done for this device, date, and shift.
           </Alert>
         )}

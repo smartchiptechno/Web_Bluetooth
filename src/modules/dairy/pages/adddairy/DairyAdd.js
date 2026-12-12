@@ -277,7 +277,7 @@ const DairyAdd = () => {
                                         </div>
 
                                         {/* Password Section */}
-                                        <div className="form-section mb-5">
+                                        <div className="form-section mb-4 password-section">
                                             <h6 className="section-title">
                                                 <FaLock className="me-2" />
                                                 {id ? "Update Password (Optional)" : "Set Password"}
@@ -363,7 +363,7 @@ const DairyAdd = () => {
                                                 //variant="primary"
                                                 onClick={onSave}
                                                 disabled={saving}
-                                                className="save-btn ms-3"
+                                                className="save-btn"
                                             >
                                                 {saving ? (
                                                     <>

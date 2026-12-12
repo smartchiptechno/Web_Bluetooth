@@ -93,3 +93,18 @@ img {
     background: #e3f0fd !important;
     color: #2b50a1 !important;
 }
+
+@media (max-width: 575.98px) {
+    .profileName {
+        display: none;
+    }
+
+    .appbrand {
+        padding-right: 6px;
+        padding-left: 6px;
+    }
+
+    .brand {
+        font-size: 1.15rem;
+    }
+}

@@ -76,23 +76,17 @@
 
   // Device Form Card
   .device-form-card {
-    border: 1.5px solid #2b50a1;
-    border-radius: 20px;
-   // background: #f7faff;
-   background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-
-    box-shadow: 0 8px 32px rgba(43, 80, 161, 0.10);
+    border: 1px solid #d7e1ef;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(43, 80, 161, 0.12);
     overflow: hidden;
     animation: slideInUp 0.6s ease-out;
 
-  
-
     .form-header {
-      // background: #2b50a1;
       background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
-
       border: none;
-      padding: 10px 15px;
+      padding: 12px 18px;
 
       .form-title {
         color: whitesmoke;
@@ -107,14 +101,25 @@
 
   // Form Controls
   .form-label-modern {
-    font-weight: 500;
-    color: black;
-    margin-bottom: 8px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 6px;
     display: flex;
     align-items: center;
-    font-size: 0.95rem;
+    font-size: 0.92rem;
     margin-right: 5px;
-    font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;  }
+    font-family: 'Roboto', 'Segoe UI', 'Arial', sans-serif !important;
+
+    svg {
+      color: #2b50a1;
+    }
+  }
+
+  .device-id-label-text {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
 
   // .form-icon-modern{
   //   color: #2b50a1;
@@ -122,23 +127,27 @@
   // }
 
   .form-control-modern {
-    border: 2px solid #e9ecef;
-    border-radius: 12px;
-    padding: 10px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 42px;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 8px 12px;
     font-size: 0.95rem;
-    transition: all 0.3s ease;
+    color: #1e293b;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
     background: #fff;
-    bORDER-color: #e0e0e0;
-
 
     &:focus {
-      border-color: #667eea;
-      box-shadow: 0 0 0 0 rgba(102, 126, 234, 0.25);
+      border-color: #4f8fe8;
+      box-shadow: 0 0 0 3px rgba(79, 143, 232, 0.16);
       outline: none;
     }
 
     &:hover {
-      border-color: #667eea;
+      border-color: #8caee0;
     }
 
     &.is-invalid {
@@ -147,22 +156,82 @@
     }
   }
 
+  .device-status-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    width: 100%;
+    min-height: 42px;
+    padding: 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    background: #fff;
+
+    .device-status-option {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin: 0;
+      padding: 0;
+      min-height: 0;
+    }
+
+    .form-check-input {
+      width: 1rem;
+      height: 1rem;
+      float: none;
+      position: static;
+      flex-shrink: 0;
+      margin: 0;
+      padding: 0;
+      cursor: pointer;
+      accent-color: #2b50a1;
+
+      &:checked {
+        border-color: #2b50a1;
+        background-color: #2b50a1;
+      }
+    }
+
+    .form-check-label {
+      margin: 0;
+      color: #475569;
+      font-size: 0.88rem;
+      line-height: 1.2;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .selected .form-check-label {
+      color: #2b50a1;
+      font-weight: 700;
+    }
+  }
+
+  .current-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    color: #475569;
+    font-size: 0.88rem;
+  }
+
   // Password Section
   .password-section {
-    //background: #f7faff;
-    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-
-    border-radius: 15px;
-    padding: 10px;
-    // border: 1px solid #979b9f;
+    background: #f7faff;
+    border: 1px solid #dbe5f1;
+    border-radius: 12px;
+    padding: 14px;
 
     .section-title {
       color: #2b50a1;
       font-weight: 700;
-      margin-bottom: 20px;
+      margin-bottom: 12px;
       display: flex;
       align-items: center;
-      font-size: 1.2rem;
+      font-size: 1rem;
     }
   }
 
@@ -172,29 +241,32 @@
   .action-buttons {
     
     .action-btn {
-      
-      background: linear-gradient(135deg, #dc3545 0%, #e83e8c 100%);
-      color: whitesmoke;
-      font-size:1em;
-      font-weight:700;
-      padding:5px 10px;
-
+      background: #fff;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 7px 12px;
 
       &:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+        background: #f1f5f9;
+        color: #334155;
+        border-color: #94a3b8;
       }
     }
 
     .save-btn {
       background: linear-gradient(135deg, #2b50a1 0%, #4f8fe8 100%);
-      // background: linear-gradient(135deg, #dc3545 0%, #e83e8c 100%);
-      color: 'whitesmoke';
-      font-size:1em;
-      font-weight:700;
-      padding:5px 10px;
+      border-color: #2b50a1;
+      color: #fff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 7px 14px;
 
       &:hover {
+        background: #24468f;
+        border-color: #24468f;
         box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
       }
     }
@@ -265,6 +337,21 @@
   }
 
   @media (max-width: 576px) {
+    .device-id-label {
+      align-items: flex-start;
+
+      svg {
+        margin-top: 2px;
+      }
+
+      .device-id-label-text {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+        line-height: 1.15;
+      }
+    }
+
     .pageTitleSpace {
       flex-direction: column;
       gap: 15px;
@@ -312,20 +399,21 @@
   }
 
   .device-form-card label, .device-form-card .form-label, .device-form-card .form-label-modern {
-    font-size: 1.1rem;
+    font-size: 0.92rem;
     font-weight: 600;
   }
 
-  .device-form-card input,
+  .device-form-card input:not([type="radio"]),
   .device-form-card textarea,
   .device-form-card .form-control {
     width: 100%;
-    font-size: 1.1rem;
-    padding: 14px 16px;
+    font-size: 0.95rem;
+    padding: 8px 12px;
   }
 
   .device-form-card input[name="deviceIdSuffix"] {
-    width: 120px !important;
-    display: inline-block;
+    width: 100% !important;
+    min-width: 0;
+    display: block;
   }
 }

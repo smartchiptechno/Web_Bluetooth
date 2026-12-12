@@ -215,9 +215,10 @@
 
     .metric-item {
       text-align: center;
-      padding: 15px 10px;
+      padding: 12px 8px;
       background: #f8f9fa;
       border-radius: 10px;
+      min-width: 0;
       margin-bottom: 10px;
 
       .metric-value {
@@ -227,9 +228,7 @@
         margin-bottom: 5px;
         max-width: 100%;
         display: block;
-        white-space: normal;
-        overflow: visible;
-        text-overflow: unset;
+        white-space: nowrap;
       }
 
       .metric-label {
@@ -243,27 +242,32 @@
     .milk-quality-metrics {
       background: #f8f9fa;
       border-radius: 10px;
-      padding: 15px;
-      
+      padding: 12px;
 
       .quality-item {
         display: flex;
-        // justify-content: space-between;
+        justify-content: space-between;
         align-items: center;
-        padding: 8px 0;
+        gap: 4px;
+        min-width: 0;
+        padding: 6px 8px;
+        background: #fff;
+        border: 1px solid #e6ecf5;
+        border-radius: 8px;
 
         .quality-label {
           color: #6c757d;
-          font-size: 1rem;
-          font-weight: 500;
-          
+          font-size: 0.78rem;
+          font-weight: 600;
+          margin-right: 0.25rem !important;
+          white-space: nowrap;
         }
 
         .quality-value {
           color: #2c3e50;
           font-weight: 700;
-          font-size: 1rem;
-          
+          font-size: 0.82rem;
+          white-space: nowrap;
         }
       }
     }
@@ -376,6 +380,176 @@
     }
   }
 
+  @media (max-width: 575.98px) {
+    .filters-card {
+      border-radius: 12px;
+
+      .form-label-modern {
+        margin-bottom: 4px;
+        font-size: 0.82rem;
+      }
+
+      .input-group {
+        width: 100%;
+        min-width: 0;
+      }
+
+      .input-group-text {
+        padding: 6px 8px;
+      }
+
+      .form-control-modern,
+      .form-select-modern {
+        min-width: 0;
+        padding: 6px 8px;
+        font-size: 0.82rem;
+      }
+
+      .select-date {
+        padding-right: 2px;
+        padding-left: 4px;
+        font-size: 0.76rem;
+      }
+    }
+
+    .summary-flex {
+      justify-content: flex-start;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .summary-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      font-size: 1.2rem;
+    }
+
+    .summary-content {
+      flex: 1;
+      min-width: 0;
+
+      .summary-value {
+        margin-bottom: 2px;
+        font-size: 1rem;
+        white-space: nowrap;
+      }
+
+      .summary-label {
+        font-size: 0.76rem;
+      }
+    }
+
+    .milk-type-card {
+      .metric-summary-row {
+        margin-right: 0;
+        margin-left: 0;
+      }
+
+      .milk-type-header {
+        flex-direction: row;
+        align-items: center;
+        text-align: left;
+        gap: 10px;
+        margin-bottom: 12px;
+
+        .milk-type-icon {
+          width: 40px;
+          height: 40px;
+          font-size: 1rem;
+          flex-shrink: 0;
+        }
+
+        .milk-type-info {
+          min-width: 0;
+
+          .milk-type-title {
+            font-size: 1rem;
+          }
+
+          .milk-type-subtitle {
+            font-size: 0.72rem;
+            white-space: nowrap;
+          }
+        }
+      }
+
+      .metric-item {
+        padding: 8px 6px;
+        margin-bottom: 8px;
+
+        .metric-value {
+          font-size: 0.9rem;
+        }
+
+        .metric-label {
+          font-size: 0.72rem;
+        }
+      }
+
+      .milk-quality-metrics {
+        padding: 8px;
+
+        .quality-item {
+          gap: 2px;
+          padding: 4px;
+
+          .quality-label {
+            font-size: 0.7rem;
+            margin-right: 0 !important;
+          }
+
+          .quality-value {
+            font-size: 0.72rem;
+          }
+        }
+      }
+
+      .milk-grand-total {
+        margin-top: 8px !important;
+        padding-top: 8px;
+        font-size: 0.95rem;
+        text-align: center;
+
+        h5 {
+          margin-bottom: 0;
+          font-size: 0.95rem;
+        }
+      }
+    }
+
+    .dairy-summary-card,
+    .milk-distribution-card {
+      .card-body {
+        padding: 12px 8px !important;
+      }
+
+      .chart-header {
+        padding: 14px 12px;
+
+        .chart-title {
+          font-size: 1rem;
+        }
+      }
+    }
+
+    .milk-distribution-legend {
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px !important;
+
+      .legend-item {
+        gap: 5px;
+        font-size: 0.75rem;
+      }
+
+      .legend-dot {
+        width: 12px;
+        height: 12px;
+      }
+    }
+  }
+
   // Animation for page load
   .filters-card,
   .summary-card,
@@ -463,7 +637,8 @@
     }
 }
 
-.dairy-summary-card {
+.dairy-summary-card,
+.milk-distribution-card {
   border: 1.5px solid #2b50a1;
   border-radius: 15px;
   background: #f7faff;
@@ -537,12 +712,4 @@
 
 .milk-type-icon.milk-main-icon {
   background: #2b50a1 !important;
-}
-
-.total-milk-label {
-  background: #2b50a1 !important;
-  color: #fff !important;
-  padding: 4px 12px;
-  border-radius: 8px;
-  display: inline-block;
 }

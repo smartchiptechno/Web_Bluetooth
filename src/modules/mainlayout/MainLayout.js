@@ -16,7 +16,7 @@ const MainLayout = () => {
         if (userInfo) {
             dispatch(adduserInfo(userInfo))
         }
-    }, [])
+    }, [dispatch])
 
 
     return <>

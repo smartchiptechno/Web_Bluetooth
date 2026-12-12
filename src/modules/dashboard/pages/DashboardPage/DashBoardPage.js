@@ -196,8 +196,8 @@ const DashboardPage = () => {
       <Container fluid className="dashboard-container">
         {/* Filters Section */}
         <Card className="filters-card mb-4">
-          <Card.Body className="p-4">
-            <Form className="row g-3 align-items-end">
+          <Card.Body className="p-2 p-sm-4">
+            <Form className="row g-2 g-sm-3 align-items-end">
               <Col md={3}>
                 <Form.Group controlId="filterDate">
                   <Form.Label className="form-label-modern">
@@ -269,7 +269,7 @@ const DashboardPage = () => {
               )}
               <Col md={3} className="ms-auto d-flex align-items-end justify-content-end">
                 <Button className="w-100 export-btn search-btn" variant="primary" onClick={refetch} type="button">
-                  <FaSearch /> Search
+                  <FaSearch className="me-2" /> Search
                 </Button>
               </Col>
             </Form>
@@ -296,10 +296,10 @@ const DashboardPage = () => {
         ) : totals?.length > 0 ? (
           <>
             {/* Summary Cards */}
-            <Row className="g-4 mb-4 justify-content-center">
-              <Col lg={3} md={6}>
+            <Row className="g-2 g-sm-4 mb-4 justify-content-center">
+              <Col xl={3} lg={6} md={6}>
                 <Card className="summary-card total-quantity">
-                  <Card.Body className="p-4">
+                  <Card.Body className="p-2 p-sm-4">
                     <div className="summary-flex">
                       <div className={`summary-icon${' total-milk-icon'}`}>
                         <FaTint />
@@ -313,9 +313,9 @@ const DashboardPage = () => {
                 </Card>
               </Col>
 
-              <Col lg={3} md={6}>
+              <Col xl={3} lg={6} md={6}>
                 <Card className="summary-card total-amount">
-                  <Card.Body className="p-4">
+                  <Card.Body className="p-2 p-sm-4">
                     <div className="summary-flex">
                       <div className="summary-icon">
                         <FaRupeeSign />
@@ -329,9 +329,9 @@ const DashboardPage = () => {
                 </Card>
               </Col>
 
-              <Col lg={3} md={6}>
+              <Col xl={3} lg={6} md={6}>
                 <Card className="summary-card total-incentive">
-                  <Card.Body className="p-4">
+                  <Card.Body className="p-2 p-sm-4">
                     <div className="summary-flex">
                       <div className="summary-icon">
                         <FaGift />
@@ -345,16 +345,16 @@ const DashboardPage = () => {
                 </Card>
               </Col>
 
-              <Col lg={3} md={6}>
+              <Col xl={3} lg={6} md={6}>
                 <Card className="summary-card grand-total">
-                  <Card.Body className="p-4">
+                  <Card.Body className="p-2 p-sm-4">
                     <div className="summary-flex">
                       <div className="summary-icon">
                         <FaChartBar />
                       </div>
                       <div className="summary-content">
                         <h3 className="summary-value" title={`₹${grandTotal.toFixed(2)}`}>₹{grandTotal.toFixed(2)}</h3>
-                        <p className="summary-label total-milk-label">Grand Total</p>
+                        <p className="summary-label">Grand Total</p>
                       </div>
                     </div>
                   </Card.Body>
@@ -363,11 +363,11 @@ const DashboardPage = () => {
             </Row>
 
             {/* Milk Type Cards */}
-            <Row className="g-4 mb-4">
+            <Row className="g-2 g-sm-4 mb-4">
               {totals?.map((item, idx) => (
-                <Col lg={4} key={idx}>
+                <Col xl={4} md={6} key={idx}>
                   <Card className="milk-type-card">
-                    <Card.Body className="p-4">
+                    <Card.Body className="p-2 p-sm-4">
                       <div className="milk-type-header">
                         <div className={`milk-type-icon${['COW','BUF','TOTAL'].includes(item?._id.milkType) ? ' milk-main-icon' : ''}`}>
                           {React.createElement(getMilkTypeIcon(item?._id.milkType))}
@@ -378,7 +378,7 @@ const DashboardPage = () => {
                         </div>
                       </div>
 
-                      <Row className="mt-4">
+                      <Row className="metric-summary-row mt-3 mt-md-4">
                         <Col md={4}>
                           <div className="metric-item">
                             <div className="metric-value" title={item?.totalQuantity.toFixed(2) + ' L'}>{item?.totalQuantity.toFixed(2)} L</div>
@@ -400,8 +400,8 @@ const DashboardPage = () => {
                       </Row>
 
                       <div className="milk-quality-metrics mt-2 mb-2">
-                        <Row>
-                          <Col md={3}>
+                        <Row className="g-1">
+                          <Col xs={6}>
                             <div className="quality-item">
                               <span className="quality-label me-2">FAT:</span>
                               <span
@@ -409,19 +409,19 @@ const DashboardPage = () => {
                               className="quality-value">{item?.averageFat}</span>
                             </div>
                           </Col>
-                          <Col md={3}>
+                          <Col xs={6}>
                             <div className="quality-item">
                               <span className="quality-label me-2">SNF:</span>
                               <span className="quality-value">{item?.averageSNF}</span>
                             </div>
                           </Col>
-                          <Col md={3}>
+                          <Col xs={6}>
                             <div className="quality-item">
                               <span className="quality-label me-2">CLR:</span>
                               <span className="quality-value">{item?.averageCLR}</span>
                             </div>
                           </Col>
-                          <Col md={3}>
+                          <Col xs={6}>
                             <div className="quality-item">
                               <span className="quality-label me-2">RATE:</span>
                               <span className="quality-value">₹{item?.averageRate}</span>
@@ -442,7 +442,7 @@ const DashboardPage = () => {
             </Row>
 
             {/* Charts Section */}
-            <Row className="g-4">
+            <Row className="g-2 g-sm-4">
               <Col lg={8}>
                 <Card className="dairy-summary-card">
                   <Card.Header className="chart-header">
