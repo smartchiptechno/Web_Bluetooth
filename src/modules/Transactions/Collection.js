@@ -74,6 +74,17 @@ import {
   subscribeSerialScale,
   toDbWeighingScaleSettings,
 } from "../../shared/utils/serialScale";
+import {
+  autoConnectSerialAnalyzer,
+  connectSerialAnalyzer,
+  disconnectSerialAnalyzer,
+  getStoredSerialAnalyzerConfig,
+  isSerialAnalyzerConnected,
+  isSerialAnalyzerSupported,
+  normalizeAnalyzerSettings,
+  setSerialAnalyzerAutoConnect,
+  subscribeSerialAnalyzer,
+} from "../../shared/utils/serialAnalyzer";
 
 const normalizeMilkType = (milkType) => {
   const normalizedType = String(milkType || "")
@@ -116,6 +127,7 @@ export default function MilkEntryPage() {
   const submitLockRef = useRef(false);
   const lastPrintRef = useRef({ key: "", at: 0 });
   const canEnterQuantityRef = useRef(false);
+  const canAcceptAnalyzerReadingRef = useRef(false);
   const scaleAccuracyMlRef = useRef(100);
   const redirectedPairingKeyRef = useRef("");
   const quantityInputRef = useRef(null);
@@ -129,6 +141,11 @@ export default function MilkEntryPage() {
   const [scaleMatchStatus, setScaleMatchStatus] = useState("checking");
   const [scaleConnectionError, setScaleConnectionError] = useState("");
   const [isScaleBusy, setIsScaleBusy] = useState(false);
+  const [isAnalyzerConnected, setIsAnalyzerConnected] = useState(() =>
+    isSerialAnalyzerConnected(),
+  );
+  const [isAnalyzerBusy, setIsAnalyzerBusy] = useState(false);
+  const [analyzerConnectionError, setAnalyzerConnectionError] = useState("");
   const [scaleConfig, setScaleConfig] = useState(() =>
     getStoredSerialScaleConfig(),
   );
@@ -212,11 +229,41 @@ export default function MilkEntryPage() {
         errorToast(message);
       }
     });
+    const unsubscribeAnalyzer = subscribeSerialAnalyzer((analyzerState) => {
+      if (!isMounted) return;
+      setIsAnalyzerConnected(analyzerState.connected);
+      if (analyzerState.connected) {
+        setAnalyzerConnectionError("");
+      }
+      if (
+        analyzerState.fat !== undefined &&
+        analyzerState.snf !== undefined &&
+        isAnalyzerAutoModeRef.current &&
+        canAcceptAnalyzerReadingRef.current
+      ) {
+        setForm((prev) => ({
+          ...prev,
+          fat: analyzerState.fat,
+          snf: analyzerState.snf,
+        }));
+        setAnalyzerMode("AUTO");
+        setIsSnfEntryFinalized(true);
+        setFocusQuantityAfterSnf(true);
+      }
+      if (analyzerState.error) {
+        const message =
+          analyzerState.error.message ||
+          "Milk analyzer not connected. Connection to milk analyzer was lost.";
+        setAnalyzerConnectionError(message);
+        errorToast(message);
+      }
+    });
 
     return () => {
       isMounted = false;
       unsubscribe();
       unsubscribeScale();
+      unsubscribeAnalyzer();
     };
   }, []);
 
@@ -258,6 +305,12 @@ export default function MilkEntryPage() {
         bluetoothPrinterSettings:
           resolvedDeviceDetails.bluetoothPrinterSettings ??
           listDevice?.bluetoothPrinterSettings,
+        analyzerSettings:
+          resolvedDeviceDetails.analyzerSettings ??
+          listDevice?.analyzerSettings,
+        milkAnalyzerSettings:
+          resolvedDeviceDetails.milkAnalyzerSettings ??
+          listDevice?.milkAnalyzerSettings,
       }
     : listDevice;
   const members = selectedDevice?.members || [];
@@ -302,6 +355,18 @@ export default function MilkEntryPage() {
       : "";
   const dbPrinterAutoConnect = parseOptionalBoolean(
     dbPrinterSettings?.autoConnect,
+  );
+  const selectedAnalyzerSettings =
+    selectedDevice?.analyzerSettings ?? selectedDevice?.milkAnalyzerSettings;
+  const analyzerSettingsSummary = normalizeAnalyzerSettings(
+    selectedAnalyzerSettings,
+  );
+  const dbSelectedAnalyzer =
+    typeof selectedAnalyzerSettings?.selectedAnalyzer === "string"
+      ? selectedAnalyzerSettings.selectedAnalyzer.trim()
+      : "";
+  const dbAnalyzerAutoConnect = parseOptionalBoolean(
+    selectedAnalyzerSettings?.autoConnect,
   );
   const matchedStoredPrinter = printerState.storedDevices.find(
     (item) =>
@@ -351,7 +416,13 @@ export default function MilkEntryPage() {
       dbPrinterSettings &&
       typeof dbPrinterSettings === "object" &&
       (dbSelectedPrinter || dbPrinterDeviceId)
-        ? saveSelectedBluetoothPrinter(dbPrinterSettings)
+        ? saveSelectedBluetoothPrinter({
+            ...dbPrinterSettings,
+            autoConnect:
+              typeof dbPrinterAutoConnect === "boolean"
+                ? dbPrinterAutoConnect
+                : matchedStoredPrinter?.autoConnect !== false,
+          })
         : null;
     const effectivePrinterTarget =
       syncedDbPrinter ||
@@ -397,10 +468,13 @@ export default function MilkEntryPage() {
           })
             .then((result) => {
               if (!isMounted) return;
-              if (result?.connected && !result.alreadyConnected) {
-                successToast(
-                  `${result.name || effectivePrinterTarget.name} connected automatically.`,
-                );
+              if (result?.connected) {
+                setPrinterState(getBluetoothPrinterState());
+                if (!result.alreadyConnected) {
+                  successToast(
+                    `${result.name || effectivePrinterTarget.name} connected automatically.`,
+                  );
+                }
               }
             })
             .catch(() => {
@@ -420,6 +494,8 @@ export default function MilkEntryPage() {
     );
 
     const storedConfig = getStoredSerialScaleConfig();
+    const effectiveSelectedScale =
+      dbSelectedScale || storedConfig?.scaleName || "";
     const shouldAutoConnect =
       typeof dbAutoConnect === "boolean"
         ? dbAutoConnect
@@ -427,13 +503,13 @@ export default function MilkEntryPage() {
 
     const redirectToScaleSettings = (reason) => {
       if (!isSerialScaleSupported()) return;
-      const redirectKey = `${deviceCode}:${reason}:${dbSelectedScale}`;
+      const redirectKey = `${deviceCode}:${reason}:${effectiveSelectedScale}`;
       if (redirectedPairingKeyRef.current === redirectKey) return;
       redirectedPairingKeyRef.current = redirectKey;
       errorToast(
         reason === "no_scale_selected"
           ? "No weighing scale saved. Please pair a weighing scale first."
-          : `Saved scale "${dbSelectedScale}" is not paired with Bluetooth. Please pair your weighing scale first.`,
+          : `Saved scale "${effectiveSelectedScale}" is not paired with Bluetooth. Please pair your weighing scale first.`,
       );
       navigate("/settings", {
         state: {
@@ -441,13 +517,13 @@ export default function MilkEntryPage() {
           returnTo: "/collection",
           selectedDeviceId: deviceCode,
           reason,
-          savedScaleName: dbSelectedScale,
+          savedScaleName: effectiveSelectedScale,
         },
       });
     };
 
     setScaleConnectionError("");
-    getSavedScaleCompatibility(dbSelectedScale)
+    getSavedScaleCompatibility(effectiveSelectedScale)
       .then((compatibility) => {
         if (!isMounted) return;
         if (!compatibility.compatible) {
@@ -477,7 +553,7 @@ export default function MilkEntryPage() {
         setIsScaleBusy(true);
         autoConnectSerialScale(undefined, undefined, {
           autoConnect: true,
-          selectedScale: dbSelectedScale,
+          selectedScale: effectiveSelectedScale,
           serialSettings: scaleSettingsSummary,
         })
           .then((result) => {
@@ -487,7 +563,9 @@ export default function MilkEntryPage() {
               setScaleConnectionError("");
               setScaleConfig(getStoredSerialScaleConfig());
               if (!result.alreadyConnected) {
-                successToast(`${dbSelectedScale} connected automatically.`);
+                successToast(
+                  `${effectiveSelectedScale || "Weighing scale"} connected automatically.`,
+                );
               }
             } else {
               setScaleMatchStatus("incompatible");
@@ -511,6 +589,55 @@ export default function MilkEntryPage() {
         if (isMounted) setScaleMatchStatus("incompatible");
       });
 
+  const storedAnalyzerConfig = getStoredSerialAnalyzerConfig();
+  const effectiveSelectedAnalyzer =
+    dbSelectedAnalyzer || storedAnalyzerConfig?.selectedAnalyzer || "";
+  const effectiveAnalyzerSettings = selectedAnalyzerSettings
+    ? analyzerSettingsSummary
+    : storedAnalyzerConfig || analyzerSettingsSummary;
+  const shouldAutoConnectAnalyzer =
+    typeof dbAnalyzerAutoConnect === "boolean"
+      ? dbAnalyzerAutoConnect
+      : storedAnalyzerConfig?.autoConnect === true;
+
+  if (typeof dbAnalyzerAutoConnect === "boolean") {
+    setSerialAnalyzerAutoConnect(dbAnalyzerAutoConnect);
+  }
+
+  setAnalyzerConnectionError("");
+  if (shouldAutoConnectAnalyzer && !isSerialAnalyzerConnected()) {
+    setIsAnalyzerBusy(true);
+    autoConnectSerialAnalyzer(undefined, undefined, {
+      autoConnect: true,
+      selectedAnalyzer: effectiveSelectedAnalyzer,
+      serialSettings: effectiveAnalyzerSettings,
+    })
+      .then((result) => {
+        if (!isMounted) return;
+        if (result?.connected) {
+          setIsAnalyzerConnected(true);
+          setAnalyzerConnectionError("");
+          if (!result.alreadyConnected) {
+            successToast(
+              `${effectiveSelectedAnalyzer || "Milk analyzer"} connected automatically.`,
+            );
+          }
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        const message =
+          err?.message ||
+          "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+        setIsAnalyzerConnected(false);
+        setAnalyzerConnectionError(message);
+        errorToast(message);
+      })
+      .finally(() => {
+        if (isMounted) setIsAnalyzerBusy(false);
+      });
+  }
+
     return () => {
       isMounted = false;
     };
@@ -529,11 +656,18 @@ export default function MilkEntryPage() {
     dbSelectedPrinter,
     dbPrinterDeviceId,
     dbPrinterAutoConnect,
+    dbSelectedAnalyzer,
+    dbAnalyzerAutoConnect,
   ]);
 
   const serverSettings = selectedDevice?.serverSettings || [];
   const isScaleAutoMode = serverSettings?.weightMode === "1";
   const isAnalyzerAutoMode = serverSettings?.fatMode === "1";
+  const isAnalyzerAutoModeRef = useRef(isAnalyzerAutoMode);
+  isAnalyzerAutoModeRef.current = isAnalyzerAutoMode;
+  canAcceptAnalyzerReadingRef.current = Boolean(
+    deviceCode && form.code && form.milktype,
+  );
   const selectedMilkType = normalizeMilkType(form.milktype || member.MILKTYPE);
   const isSnfRequired =
     (selectedMilkType === "B" && serverSettings?.useBufSnf === "Y") ||
@@ -977,7 +1111,7 @@ export default function MilkEntryPage() {
         await updateRecord({ id: editRecord.id, ...editRecord }).unwrap();
         successToast("Record updated successfully!");
         await sendTareAfterSave();
-        await printReceipt(receiptData);
+        await printReceipt(receiptData, { onlyIfConnected: true });
         setForm(initialState);
         setIsEditRecord(false);
         setMember({});
@@ -1002,11 +1136,14 @@ export default function MilkEntryPage() {
           .slice(-6)}`;
         successToast("Record added successfully!");
         await sendTareAfterSave();
-        await printReceipt({
-          ...receiptData,
-          receiptNo: savedRecordId || fallbackReceiptNo,
-          receiptSerialNo: (shiftData?.length || 0) + 1,
-        });
+        await printReceipt(
+          {
+            ...receiptData,
+            receiptNo: savedRecordId || fallbackReceiptNo,
+            receiptSerialNo: (shiftData?.length || 0) + 1,
+          },
+          { onlyIfConnected: true },
+        );
         setForm(initialState);
         setMember({});
       }
@@ -1169,7 +1306,7 @@ export default function MilkEntryPage() {
           serialSettings: selectedScaleSettings
             ? scaleSettingsSummary
             : undefined,
-          scaleName: dbSelectedScale || "HC-05",
+          scaleName: dbSelectedScale || undefined,
         },
       );
       setIsScaleConnected(true);
@@ -1180,7 +1317,7 @@ export default function MilkEntryPage() {
       const resolvedScaleName =
         dbSelectedScale ||
         nextConfig?.scaleName ||
-        (nextConfig?.bluetoothServiceClassId ? "HC-05" : "");
+        (nextConfig?.bluetoothServiceClassId ? "COM Port" : "");
       if (
         deviceCode &&
         resolvedScaleName &&
@@ -1235,6 +1372,56 @@ export default function MilkEntryPage() {
       handleScaleConnectionFailure(err);
     } finally {
       setIsScaleBusy(false);
+    }
+  };
+
+  const handleConnectAnalyzer = async () => {
+    const analyzerName =
+      dbSelectedAnalyzer ||
+      getStoredSerialAnalyzerConfig()?.selectedAnalyzer ||
+      "";
+    setIsAnalyzerBusy(true);
+    setAnalyzerConnectionError("");
+    try {
+      await connectSerialAnalyzer(undefined, undefined, {
+        selectedAnalyzer: analyzerName || undefined,
+        serialSettings: selectedAnalyzerSettings
+          ? analyzerSettingsSummary
+          : undefined,
+      });
+      setIsAnalyzerConnected(true);
+      setAnalyzerConnectionError("");
+      successToast(
+        `${analyzerName || "Milk analyzer"} connected. Waiting for FAT & SNF readings.`,
+      );
+    } catch (err) {
+      const isPickerCancel =
+        err?.name === "AbortError" || err?.name === "NotFoundError";
+      if (isPickerCancel) {
+        errorToast("No milk analyzer selected.");
+      } else {
+        const message =
+          err?.message ||
+          "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+        setAnalyzerConnectionError(message);
+        errorToast(message);
+      }
+    } finally {
+      setIsAnalyzerBusy(false);
+    }
+  };
+
+  const handleDisconnectAnalyzer = async () => {
+    setIsAnalyzerBusy(true);
+    try {
+      await disconnectSerialAnalyzer();
+      setIsAnalyzerConnected(false);
+      setAnalyzerConnectionError("");
+      successToast("Milk analyzer disconnected");
+    } catch (err) {
+      errorToast(err.message || "Could not disconnect milk analyzer");
+    } finally {
+      setIsAnalyzerBusy(false);
     }
   };
 
@@ -1305,8 +1492,16 @@ export default function MilkEntryPage() {
     }
   };
 
-  const printReceipt = async (receiptData) => {
+  const printReceipt = async (
+    receiptData,
+    { onlyIfConnected = false } = {},
+  ) => {
     if (printerPrintLockRef.current) return;
+
+    const initialPrinterState = getBluetoothPrinterState();
+    if (onlyIfConnected && !initialPrinterState.connected) {
+      return;
+    }
 
     const printKey = [
       receiptData.receiptNo,
@@ -1330,6 +1525,9 @@ export default function MilkEntryPage() {
     setIsPrinterBusy(true);
     try {
       let activePrinterState = getBluetoothPrinterState();
+      if (onlyIfConnected && !activePrinterState.connected) {
+        return;
+      }
       if (!activePrinterState.connected) {
         const savedPrinter =
           savedPrinterTarget || activePrinterState.storedDevices[0];
@@ -1610,12 +1808,44 @@ export default function MilkEntryPage() {
             <span className="collection-toolbar-title">
               <span
                 className={`collection-status-dot ${
-                  isScaleConnected || printerName ? "connected" : "offline"
+                  isScaleConnected || isAnalyzerConnected || printerName
+                    ? "connected"
+                    : "offline"
                 }`}
               />
               Hardware Connections
             </span>
             <div className="d-flex flex-wrap align-items-center gap-2">
+              {isSerialAnalyzerSupported() && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    isAnalyzerConnected ? "outline-secondary" : "outline-primary"
+                  }
+                  disabled={isAnalyzerBusy}
+                  onClick={
+                    isAnalyzerConnected
+                      ? handleDisconnectAnalyzer
+                      : handleConnectAnalyzer
+                  }
+                >
+                  <FaTint className="me-1" />
+                  {isAnalyzerBusy
+                    ? "Connecting..."
+                    : isAnalyzerConnected
+                      ? `Disconnect Analyzer${
+                          dbSelectedAnalyzer ||
+                          getStoredSerialAnalyzerConfig()?.selectedAnalyzer
+                            ? ` (${dbSelectedAnalyzer || getStoredSerialAnalyzerConfig()?.selectedAnalyzer})`
+                            : ""
+                        }`
+                      : dbSelectedAnalyzer ||
+                          getStoredSerialAnalyzerConfig()?.selectedAnalyzer
+                        ? `Connect Analyzer (${dbSelectedAnalyzer || getStoredSerialAnalyzerConfig()?.selectedAnalyzer})`
+                        : "Connect Analyzer"}
+                </Button>
+              )}
               {isSerialScaleSupported() ? (
                 <Button
                   type="button"
@@ -1636,14 +1866,16 @@ export default function MilkEntryPage() {
                   {isScaleBusy
                     ? "Connecting..."
                     : isScaleConnected
-                      ? `Disconnect ${dbSelectedScale || "Scale"}${
-                          scaleBaudRate ? ` (${scaleBaudRate})` : ""
+                      ? `Disconnect Scale${
+                          dbSelectedScale ||
+                          getStoredSerialScaleConfig()?.scaleName
+                            ? ` (${dbSelectedScale || getStoredSerialScaleConfig()?.scaleName})`
+                            : ""
                         }`
-                      : scaleMatchStatus === "compatible" && dbSelectedScale
-                        ? `Connect ${dbSelectedScale}`
-                        : dbSelectedScale
-                          ? `Pair ${dbSelectedScale} from List`
-                          : "Select & Pair Scale"}
+                      : dbSelectedScale ||
+                          getStoredSerialScaleConfig()?.scaleName
+                        ? `Connect Weighing Scale (${dbSelectedScale || getStoredSerialScaleConfig()?.scaleName})`
+                        : "Connect Weighing Scale"}
                 </Button>
               ) : (
                 <small className="text-muted align-self-center">
@@ -1716,12 +1948,37 @@ export default function MilkEntryPage() {
                     disabled={
                       isPrinterBusy || printerState.status === "reconnecting"
                     }
-                    onClick={() => handleConnectPrinter(savedDevice)}
+                    onClick={() =>
+                      handleConnectPrinter(
+                        savedDevice,
+                        printerMatchStatus === "not_paired",
+                      )
+                    }
                   >
                     Connect {savedDevice.name}
                   </Button>
                 </Alert>
               ))}
+          {isSerialAnalyzerSupported() &&
+            !isAnalyzerConnected &&
+            analyzerConnectionError && (
+              <Alert
+                variant="danger"
+                className="collection-connect-alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+              >
+                <span className="fw-semibold">{analyzerConnectionError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline-danger"
+                  className="py-1 px-3 fw-semibold"
+                  disabled={isAnalyzerBusy}
+                  onClick={handleConnectAnalyzer}
+                >
+                  Retry Analyzer
+                </Button>
+              </Alert>
+            )}
           {isSerialScaleSupported() &&
             !isScaleConnected &&
             scaleConnectionError && (
@@ -2079,8 +2336,16 @@ export default function MilkEntryPage() {
                               </InputGroup.Text>
                             </InputGroup>
                             {isAnalyzerAutoMode && (
-                              <Form.Text className="text-muted">
-                                AUTO mode: waiting for analyzer data.
+                              <Form.Text
+                                className={
+                                  isAnalyzerConnected
+                                    ? "text-success"
+                                    : "text-muted"
+                                }
+                              >
+                                {isAnalyzerConnected
+                                  ? "Analyzer connected (AUTO): waiting for data."
+                                  : "AUTO mode: waiting for analyzer data."}
                               </Form.Text>
                             )}
                           </Form.Group>

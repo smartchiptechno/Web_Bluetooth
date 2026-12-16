@@ -32,6 +32,7 @@ import {
   getStoredSerialScaleConfig,
   isSerialScaleConnected,
   isSerialScaleSupported,
+  normalizeComPortValue,
   normalizeWeighingScaleSettings,
   pairBluetoothSerialScale,
   setSerialScaleAccuracy,
@@ -40,9 +41,15 @@ import {
   toDbWeighingScaleSettings,
 } from "../../../../shared/utils/serialScale";
 import {
+  connectSerialAnalyzer,
+  disconnectSerialAnalyzer,
+  getStoredSerialAnalyzerConfig,
+  isSerialAnalyzerConnected,
   isSerialAnalyzerSupported,
   normalizeAnalyzerSettings,
   pairBluetoothSerialAnalyzer,
+  setSerialAnalyzerSettings,
+  subscribeSerialAnalyzer,
   toDbAnalyzerSettings,
 } from "../../../../shared/utils/serialAnalyzer";
 import {
@@ -124,6 +131,12 @@ const SettingsPage = () => {
     () => normalizeAnalyzerSettings(),
   );
   const [isPairingAnalyzer, setIsPairingAnalyzer] = useState(false);
+  const [isAnalyzerConnected, setIsAnalyzerConnected] = useState(() =>
+    isSerialAnalyzerConnected(),
+  );
+  const [isConnectingAnalyzer, setIsConnectingAnalyzer] = useState(false);
+  const [analyzerRawData, setAnalyzerRawData] = useState("");
+  const [analyzerParsedPreview, setAnalyzerParsedPreview] = useState(null);
   const [printerState, setPrinterState] = useState(() =>
     getBluetoothPrinterState(),
   );
@@ -133,6 +146,7 @@ const SettingsPage = () => {
   const [printerSettings, setPrinterSettings] = useState(() =>
     normalizeBluetoothPrinterSettings(),
   );
+  const [showAllPrinterDevices, setShowAllPrinterDevices] = useState(false);
   const [isPairingPrinter, setIsPairingPrinter] = useState(false);
 
   const idToFetch = isDevice ? deviceid : selectedDeviceId;
@@ -208,7 +222,9 @@ const SettingsPage = () => {
     setScaleSerialSettingsState(savedScaleSettings);
     setOriginalScaleSerialSettings(savedScaleSettings);
     const savedAnalyzerSettings = normalizeAnalyzerSettings(
-      deviceData.analyzerSettings,
+      deviceData.analyzerSettings ||
+        deviceData.milkAnalyzerSettings ||
+        getStoredSerialAnalyzerConfig(),
     );
     setAnalyzerSerialSettingsState(savedAnalyzerSettings);
     setOriginalAnalyzerSerialSettings(savedAnalyzerSettings);
@@ -222,11 +238,33 @@ const SettingsPage = () => {
   }, [deviceData]);
 
   useEffect(() => {
+    let isMounted = true;
     const unsubscribe = subscribeBluetoothPrinter((nextState) => {
+      if (!isMounted) return;
       setPrinterState(nextState);
     });
+    const unsubscribeAnalyzer = subscribeSerialAnalyzer((nextState) => {
+      if (!isMounted) return;
+      setIsAnalyzerConnected(nextState.connected);
+      const frame = nextState.frame || nextState.chunk;
+      if (frame) {
+        setAnalyzerRawData((prev) =>
+          (prev ? `${prev}\n${frame}` : frame).slice(-4000),
+        );
+      }
+      if (nextState.fat !== undefined && nextState.snf !== undefined) {
+        setAnalyzerParsedPreview({ fat: nextState.fat, snf: nextState.snf });
+      }
+      if (nextState.error) {
+        errorToast(
+          nextState.error.message || "Connection to milk analyzer was lost",
+        );
+      }
+    });
     return () => {
+      isMounted = false;
       unsubscribe();
+      unsubscribeAnalyzer();
     };
   }, []);
 
@@ -261,7 +299,7 @@ const SettingsPage = () => {
       }
       const paired = await pairBluetoothSerialScale({
         ...scaleSerialSettings,
-        scaleName: scaleSerialSettings.selectedScale || "HC-05",
+        scaleName: scaleSerialSettings.selectedScale || "",
       });
       setStoredScaleConfig(getStoredSerialScaleConfig());
       setScaleSerialSettingsState((prev) =>
@@ -275,7 +313,7 @@ const SettingsPage = () => {
       );
     } catch (err) {
       errorToast(
-        err.message || "Could not pair HC-05 Bluetooth weighing scale",
+        err.message || "Could not pair Bluetooth weighing scale",
       );
     } finally {
       setIsPairingScale(false);
@@ -290,9 +328,16 @@ const SettingsPage = () => {
   const handlePairBluetoothAnalyzer = async () => {
     setIsPairingAnalyzer(true);
     try {
+      if (isSerialAnalyzerConnected()) {
+        await disconnectSerialAnalyzer();
+      }
       const paired = await pairBluetoothSerialAnalyzer({
-        ...analyzerSerialSettings,
-        analyzerName: analyzerSerialSettings.selectedAnalyzer || "HC-05",
+        baudRate: analyzerSerialSettings.baudRate,
+        dataBits: analyzerSerialSettings.dataBits,
+        parity: analyzerSerialSettings.parity,
+        stopBits: analyzerSerialSettings.stopBits,
+        autoConnect: analyzerSerialSettings.autoConnect,
+        analyzerName: analyzerSerialSettings.selectedAnalyzer || "",
       });
       setAnalyzerSerialSettingsState((prev) =>
         normalizeAnalyzerSettings({
@@ -309,6 +354,41 @@ const SettingsPage = () => {
       );
     } finally {
       setIsPairingAnalyzer(false);
+    }
+  };
+
+  const handleConnectAnalyzer = async () => {
+    setIsConnectingAnalyzer(true);
+    try {
+      await connectSerialAnalyzer(undefined, undefined, {
+        serialSettings: analyzerSerialSettings,
+        selectedAnalyzer: analyzerSerialSettings.selectedAnalyzer || "",
+      });
+      setIsAnalyzerConnected(true);
+      successToast("Milk analyzer connected. Waiting for data...");
+    } catch (err) {
+      const isPickerCancel =
+        err?.name === "AbortError" || err?.name === "NotFoundError";
+      errorToast(
+        isPickerCancel
+          ? "No milk analyzer selected."
+          : err.message || "Could not connect to milk analyzer",
+      );
+    } finally {
+      setIsConnectingAnalyzer(false);
+    }
+  };
+
+  const handleDisconnectAnalyzer = async () => {
+    setIsConnectingAnalyzer(true);
+    try {
+      await disconnectSerialAnalyzer();
+      setIsAnalyzerConnected(false);
+      successToast("Milk analyzer disconnected");
+    } catch (err) {
+      errorToast(err.message || "Could not disconnect milk analyzer");
+    } finally {
+      setIsConnectingAnalyzer(false);
     }
   };
 
@@ -374,6 +454,7 @@ const SettingsPage = () => {
     try {
       const name = await connectBluetoothPrinter({
         autoConnect: printerSettings.autoConnect,
+        allowAllDevices: showAllPrinterDevices,
       });
       applyPairedPrinterState(name, null);
     } catch (err) {
@@ -519,7 +600,10 @@ const SettingsPage = () => {
       }
 
       const returnedAnalyzerSettings =
-        response?.device?.analyzerSettings || response?.analyzerSettings;
+        response?.device?.analyzerSettings ||
+        response?.analyzerSettings ||
+        response?.device?.milkAnalyzerSettings ||
+        response?.milkAnalyzerSettings;
       if (
         returnedAnalyzerSettings &&
         typeof returnedAnalyzerSettings === "object"
@@ -561,6 +645,7 @@ const SettingsPage = () => {
       setStoredScaleConfig(getStoredSerialScaleConfig());
       setAnalyzerSerialSettingsState(persistedAnalyzerSettings);
       setOriginalAnalyzerSerialSettings(persistedAnalyzerSettings);
+      setSerialAnalyzerSettings(persistedAnalyzerSettings);
       successToast("Settings saved successfully!");
       refetch();
       if (returnTo) {
@@ -1105,7 +1190,7 @@ const SettingsPage = () => {
                             <Alert variant="warning" className="mb-3">
                               {scaleRedirectReason === "no_scale_selected"
                                 ? "No weighing scale is saved in DB. Pair your Bluetooth weighing scale and click Save Settings to continue to Collection."
-                                : `Saved scale "${scaleSavedName || "HC-05"}" needs Bluetooth pairing. Click Pair Bluetooth and then Save Settings to return to Collection.`}
+                                : `Saved scale "${scaleSavedName || "COM Port"}" needs Bluetooth pairing. Click Pair Bluetooth and then Save Settings to return to Collection.`}
                             </Alert>
                           )}
                           <Card className="scale-serial-settings-card">
@@ -1115,15 +1200,14 @@ const SettingsPage = () => {
                                 <Col md={8} sm={12}>
                                   <Form.Group controlId="scale-settings-selected-scale">
                                     <Form.Label>
-                                      Weighing Scale Selection (Bluetooth /
-                                      HC-05)
+                                      Weighing Scale COM Port
                                     </Form.Label>
                                     <InputGroup>
                                       <Form.Control
                                         type="text"
                                         list="weighing-scale-presets"
                                         aria-label="Weighing Scale Selection"
-                                        placeholder="e.g. HC-05"
+                                        placeholder="Enter COM port (e.g. COM5)"
                                         value={
                                           scaleSerialSettings.selectedScale
                                         }
@@ -1133,13 +1217,29 @@ const SettingsPage = () => {
                                             event.target.value,
                                           )
                                         }
+                                        onBlur={(event) =>
+                                          handleScaleSerialSettingChange(
+                                            "selectedScale",
+                                            normalizeComPortValue(
+                                              event.target.value,
+                                            ),
+                                          )
+                                        }
                                       />
                                       <datalist id="weighing-scale-presets">
                                         {Array.from(
                                           new Set(
                                             [
-                                              "HC-05",
-                                              "HC-06",
+                                              "COM1",
+                                              "COM2",
+                                              "COM3",
+                                              "COM4",
+                                              "COM5",
+                                              "COM6",
+                                              "COM7",
+                                              "COM8",
+                                              "COM9",
+                                              "COM10",
                                               storedScaleConfig?.scaleName,
                                               scaleSerialSettings.selectedScale,
                                             ].filter(Boolean),
@@ -1166,9 +1266,23 @@ const SettingsPage = () => {
                                           : "Pair Bluetooth"}
                                       </Button>
                                     </InputGroup>
+                                    {isWebBluetoothPrinterSupported() && (
+                                      <Form.Check
+                                        type="checkbox"
+                                        id="printer-settings-show-all-devices"
+                                        className="mt-2"
+                                        label="Show all Bluetooth devices (if printer is not listed)"
+                                        checked={showAllPrinterDevices}
+                                        onChange={(event) =>
+                                          setShowAllPrinterDevices(
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    )}
                                     <Form.Text className="text-muted">
                                       {isSerialScaleSupported()
-                                        ? "Pair your HC-05 Bluetooth scale (Serial SPP / COM port)."
+                                        ? "Pair your Bluetooth weighing scale (auto-fills COM port when available, or enter e.g. COM5)."
                                         : "Bluetooth serial pairing requires Chrome or Edge."}
                                     </Form.Text>
                                   </Form.Group>
@@ -1395,15 +1509,14 @@ const SettingsPage = () => {
                                 <Col md={8} sm={12}>
                                   <Form.Group controlId="analyzer-settings-selected-analyzer">
                                     <Form.Label>
-                                      Milk Analyzer Selection (Bluetooth /
-                                      HC-05)
+                                      Milk Analyzer COM Port
                                     </Form.Label>
                                     <InputGroup>
                                       <Form.Control
                                         type="text"
-                                        list="milk-analyzer-presets"
+                                        list="milk-analyzer-com-presets"
                                         aria-label="Milk Analyzer Selection"
-                                        placeholder="e.g. HC-05"
+                                        placeholder="Enter COM port (e.g. COM6)"
                                         value={
                                           analyzerSerialSettings.selectedAnalyzer
                                         }
@@ -1413,26 +1526,36 @@ const SettingsPage = () => {
                                             event.target.value,
                                           )
                                         }
+                                        onBlur={(event) =>
+                                          handleAnalyzerSerialSettingChange(
+                                            "selectedAnalyzer",
+                                            normalizeComPortValue(
+                                              event.target.value,
+                                            ),
+                                          )
+                                        }
                                       />
-                                      <datalist id="milk-analyzer-presets">
+                                      <datalist id="milk-analyzer-com-presets">
                                         {Array.from(
                                           new Set(
                                             [
-                                              "HC-05",
-                                              "HC-06",
-                                              "EKO Ultra",
-                                              "Ultra Pro",
-                                              "Lacto Scan",
-                                              "Ksheera",
-                                              "Essae",
-                                              "Milk Tester",
+                                              "COM1",
+                                              "COM2",
+                                              "COM3",
+                                              "COM4",
+                                              "COM5",
+                                              "COM6",
+                                              "COM7",
+                                              "COM8",
+                                              "COM9",
+                                              "COM10",
                                               analyzerSerialSettings.selectedAnalyzer,
                                             ].filter(Boolean),
                                           ),
-                                        ).map((analyzerName) => (
+                                        ).map((analyzerPortName) => (
                                           <option
-                                            key={analyzerName}
-                                            value={analyzerName}
+                                            key={analyzerPortName}
+                                            value={analyzerPortName}
                                           />
                                         ))}
                                       </datalist>
@@ -1451,6 +1574,20 @@ const SettingsPage = () => {
                                           : "Pair Analyzer"}
                                       </Button>
                                     </InputGroup>
+                                    {isWebBluetoothPrinterSupported() && (
+                                      <Form.Check
+                                        type="checkbox"
+                                        id="printer-settings-show-all-devices"
+                                        className="mt-2"
+                                        label="Show all Bluetooth devices (if printer is not listed)"
+                                        checked={showAllPrinterDevices}
+                                        onChange={(event) =>
+                                          setShowAllPrinterDevices(
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    )}
                                     <Form.Text className="text-muted">
                                       {isSerialAnalyzerSupported()
                                         ? "Pair your Bluetooth milk analyzer (Serial SPP / COM port)."
@@ -1578,6 +1715,70 @@ const SettingsPage = () => {
                                     </Form.Select>
                                   </Form.Group>
                                 </Col>
+                                <Col xs={12}>
+                                  <Form.Group controlId="analyzer-settings-raw-data">
+                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                      <Form.Label className="mb-0">
+                                        Analyzer Received Data (31-char)
+                                      </Form.Label>
+                                      <div className="d-flex align-items-center gap-2">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant={
+                                            isAnalyzerConnected
+                                              ? "outline-secondary"
+                                              : "outline-primary"
+                                          }
+                                          disabled={
+                                            isConnectingAnalyzer ||
+                                            !isSerialAnalyzerSupported()
+                                          }
+                                          onClick={
+                                            isAnalyzerConnected
+                                              ? handleDisconnectAnalyzer
+                                              : handleConnectAnalyzer
+                                          }
+                                        >
+                                          {isConnectingAnalyzer
+                                            ? "Connecting..."
+                                            : isAnalyzerConnected
+                                              ? "Disconnect Analyzer"
+                                              : "Connect & Read"}
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline-secondary"
+                                          disabled={!analyzerRawData}
+                                          onClick={() => {
+                                            setAnalyzerRawData("");
+                                            setAnalyzerParsedPreview(null);
+                                          }}
+                                        >
+                                          Clear
+                                        </Button>
+                                      </div>
+                                    </div>
+                                    <Form.Control
+                                      as="textarea"
+                                      rows={3}
+                                      readOnly
+                                      aria-label="Analyzer Received Data"
+                                      placeholder={
+                                        isAnalyzerConnected
+                                          ? "Connected. Waiting for 31-char (...) analyzer data..."
+                                          : "Click Connect & Read to see incoming 31-char (...) data from your Bluetooth milk analyzer..."
+                                      }
+                                      value={analyzerRawData}
+                                    />
+                                    {analyzerParsedPreview && (
+                                      <Form.Text className="text-success fw-semibold">
+                                        {`Parsed -> FAT: ${analyzerParsedPreview.fat}% | SNF: ${analyzerParsedPreview.snf}%`}
+                                      </Form.Text>
+                                    )}
+                                  </Form.Group>
+                                </Col>
                               </Row>
                               <small className="scale-serial-settings-note">
                                 These options are saved for this device and take
@@ -1624,72 +1825,15 @@ const SettingsPage = () => {
                                       Bluetooth Printer Selection
                                     </Form.Label>
                                     <InputGroup>
-                                      <Form.Select
+                                      <Form.Control
+                                        type="text"
+                                        readOnly
                                         aria-label="Bluetooth Printer Selection"
+                                        placeholder="Pair Bluetooth to populate device name"
                                         value={
-                                          getStoredBluetoothPrinterKey(
-                                            printerSettings,
-                                          ) || ""
+                                          printerSettings.selectedPrinter || ""
                                         }
-                                        onChange={(event) =>
-                                          handleSelectPairedPrinter(
-                                            event.target.value,
-                                          )
-                                        }
-                                      >
-                                        <option value="">
-                                          -- Select Paired Bluetooth Printer --
-                                        </option>
-                                        {printerState.storedDevices.map(
-                                          (savedDevice) => {
-                                            const deviceKey =
-                                              getStoredBluetoothPrinterKey(
-                                                savedDevice,
-                                              );
-                                            const isConnected =
-                                              printerState.connected &&
-                                              ((savedDevice.id &&
-                                                savedDevice.id ===
-                                                  printerState.deviceId) ||
-                                                savedDevice.name ===
-                                                  printerState.deviceName);
-                                            return (
-                                              <option
-                                                key={deviceKey}
-                                                value={deviceKey}
-                                              >
-                                                {savedDevice.name}
-                                                {isConnected
-                                                  ? " (Connected)"
-                                                  : ""}
-                                              </option>
-                                            );
-                                          },
-                                        )}
-                                        {printerSettings.selectedPrinter &&
-                                          !printerState.storedDevices.some(
-                                            (savedDevice) =>
-                                              getStoredBluetoothPrinterKey(
-                                                savedDevice,
-                                              ) ===
-                                                getStoredBluetoothPrinterKey(
-                                                  printerSettings,
-                                                ) ||
-                                              savedDevice.name ===
-                                                printerSettings.selectedPrinter,
-                                          ) && (
-                                            <option
-                                              value={
-                                                getStoredBluetoothPrinterKey(
-                                                  printerSettings,
-                                                ) ||
-                                                printerSettings.selectedPrinter
-                                              }
-                                            >
-                                              {printerSettings.selectedPrinter}
-                                            </option>
-                                          )}
-                                      </Form.Select>
+                                      />
                                       <Button
                                         type="button"
                                         variant="outline-primary"
@@ -1705,6 +1849,20 @@ const SettingsPage = () => {
                                           : "Pair Printer"}
                                       </Button>
                                     </InputGroup>
+                                    {isWebBluetoothPrinterSupported() && (
+                                      <Form.Check
+                                        type="checkbox"
+                                        id="printer-settings-show-all-devices"
+                                        className="mt-2"
+                                        label="Show all Bluetooth devices (if printer is not listed)"
+                                        checked={showAllPrinterDevices}
+                                        onChange={(event) =>
+                                          setShowAllPrinterDevices(
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    )}
                                     <Form.Text className="text-muted">
                                       {isWebBluetoothPrinterSupported()
                                         ? "Use Pair Printer to pair your Bluetooth printer (only Bluetooth printers are shown), then click Save Settings."
@@ -1770,6 +1928,23 @@ const SettingsPage = () => {
                                             {savedDevice.name}
                                             {isActive ? " (Connected)" : ""}
                                           </Badge>
+                                          {getStoredBluetoothPrinterKey(
+                                            printerSettings,
+                                          ) !== key && (
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline-primary"
+                                              className="py-0 px-2"
+                                              disabled={isPairingPrinter}
+                                              aria-label={`Select ${savedDevice.name}`}
+                                              onClick={() =>
+                                                handleSelectPairedPrinter(key)
+                                              }
+                                            >
+                                              Select
+                                            </Button>
+                                          )}
                                           {isActive && (
                                             <Button
                                               type="button"

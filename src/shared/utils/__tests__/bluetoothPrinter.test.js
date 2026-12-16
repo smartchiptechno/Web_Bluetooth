@@ -573,4 +573,68 @@ describe("Bluetooth device storage and auto-connect", () => {
 
     delete navigator.serial;
   });
+
+  test("retries transient GATT connect failure and supports allowAllDevices when printer is unlisted", async () => {
+    const flakyPrinter = createMockBluetoothDevice({
+      id: "printer-flaky",
+      name: "CustomPrinter",
+      serviceUuid: 0xffe0,
+      failFirstConnect: true,
+    });
+    navigator.bluetooth = {
+      requestDevice: jest.fn().mockResolvedValue(flakyPrinter),
+      getDevices: jest.fn().mockResolvedValue([flakyPrinter]),
+    };
+
+    const name = await connectBluetoothPrinter({ allowAllDevices: true });
+
+    expect(name).toBe("CustomPrinter");
+    expect(flakyPrinter.gatt.connect).toHaveBeenCalledTimes(2);
+    expect(navigator.bluetooth.requestDevice).toHaveBeenCalledWith({
+      acceptAllDevices: true,
+      optionalServices: expect.arrayContaining([
+        0xffe0,
+        0xfff0,
+        0x18f0,
+        "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+      ]),
+    });
+  });
+
+  test("autoConnectBluetoothPrinter reconnects remembered printer in memory without getDevices and retries once when watchAdvertisements is unsupported", async () => {
+    const printer = createMockBluetoothDevice({
+      id: "printer-memory-retry",
+      name: "MemoryPrinter",
+      serviceUuid: 0xffe0,
+      failFirstConnect: false,
+    });
+    navigator.bluetooth = {
+      requestDevice: jest.fn().mockResolvedValue(printer),
+    };
+
+    await connectBluetoothPrinter();
+    await disconnectBluetoothPrinter();
+
+    // First auto-connect attempt rejects transiently, second succeeds.
+    printer.gatt.connect.mockRejectedValueOnce(new Error("Transient GATT busy"));
+
+    const compat = await getSavedPrinterCompatibility({
+      id: "printer-memory-retry",
+      name: "MemoryPrinter",
+    });
+    expect(compat).toMatchObject({ compatible: true, reason: "compatible" });
+
+    const result = await autoConnectBluetoothPrinter({
+      selectedPrinter: "MemoryPrinter",
+      deviceId: "printer-memory-retry",
+      serviceUuid: 0xffe0,
+      autoConnect: true,
+    });
+    expect(result).toMatchObject({
+      connected: true,
+      name: "MemoryPrinter",
+      id: "printer-memory-retry",
+    });
+    expect(navigator.bluetooth.requestDevice).toHaveBeenCalledTimes(1);
+  });
 });

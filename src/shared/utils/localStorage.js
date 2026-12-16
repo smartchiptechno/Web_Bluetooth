@@ -42,6 +42,7 @@ export const AppConstants = {
   bluetoothScale: "bluetoothScale",
   serialScale: "serialScale",
   serialScaleSettings: "serialScaleSettings",
+  serialAnalyzer: "serialAnalyzer",
 };
 
 const PERSISTENT_KEYS = [
@@ -49,6 +50,7 @@ const PERSISTENT_KEYS = [
   AppConstants.bluetoothScale,
   AppConstants.serialScale,
   AppConstants.serialScaleSettings,
+  AppConstants.serialAnalyzer,
 ];
 
 export const clearLocalStorage = () => {

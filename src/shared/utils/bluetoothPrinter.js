@@ -10,22 +10,56 @@ const PRINTER_SERVICES = [
   0xffe0,
   0xfff0,
   0x18f0,
+  0x18f1,
+  0xff00,
+  0xae30,
+  0xaf30,
+  0xfe00,
+  0xffe5,
+  0xfff1,
   "49535343-fe7d-4ae5-8fa9-9fafd205e455",
   "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+  "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
 ];
 const PRINTER_NAME_PREFIXES = [
   "MPT",
   "MTP",
   "RPP",
   "POS",
-  "XP-",
-  "ZJ-",
-  "GP-",
-  "PT-",
+  "XP",
+  "ZJ",
+  "GP",
+  "PT",
+  "BTP",
+  "BT-P",
+  "BT58",
+  "BT80",
+  "BTPrinter",
   "Printer",
-  "BlueTooth Printer",
-  "Bluetooth Printer",
+  "printer",
+  "BlueTooth",
+  "Bluetooth",
+  "bluetooth",
   "Thermal",
+  "thermal",
+  "InnerPrinter",
+  "Goojprt",
+  "Xprinter",
+  "Rugtek",
+  "Epson",
+  "Star",
+  "TVS",
+  "Bixolon",
+  "SPRT",
+  "Sunmi",
+  "KPOS",
+  "58",
+  "80",
+  "P58",
+  "T58",
+  "M58",
+  "RP",
+  "SP-",
 ];
 export const BLUETOOTH_PRINTER_FILTERS = [
   ...PRINTER_SERVICES.map((service) => ({ services: [service] })),
@@ -74,6 +108,27 @@ export const isBluetoothPrinterSupported = () =>
 export const isBluetoothAutoReconnectSupported = () =>
   isWebBluetoothPrinterSupported() &&
   typeof navigator.bluetooth?.getDevices === "function";
+
+const getPermittedOrRememberedBleDevices = async () => {
+  const devices =
+    typeof navigator.bluetooth?.getDevices === "function"
+      ? (await navigator.bluetooth.getDevices()) || []
+      : [];
+  if (
+    printerDevice &&
+    !devices.some(
+      (dev) =>
+        (printerDevice.id && dev.id === printerDevice.id) ||
+        dev === printerDevice,
+    )
+  ) {
+    return [...devices, printerDevice];
+  }
+  return devices;
+};
+
+const hasMatchingRememberedDevice = (target = {}) =>
+  Boolean(printerDevice && findPermittedDevice([printerDevice], target));
 
 export const isBluetoothSppAutoReconnectSupported = () => false;
 
@@ -319,6 +374,12 @@ export const saveSelectedBluetoothPrinter = ({
     return null;
   }
 
+  const parsedAutoConnect =
+    typeof autoConnect === "boolean"
+      ? autoConnect
+      : autoConnect === "N" || autoConnect === "false"
+        ? false
+        : true;
   const nextEntry = normalizeStoredDevice({
     id: normalizedId || matched?.id || "",
     rawName: matched?.rawName || normalizedName || "",
@@ -331,7 +392,7 @@ export const saveSelectedBluetoothPrinter = ({
     vendorId: matched?.vendorId ?? null,
     productId: matched?.productId ?? null,
     portIndex: matched?.portIndex ?? null,
-    autoConnect: Boolean(autoConnect),
+    autoConnect: parsedAutoConnect,
     lastConnectedAt: new Date().toISOString(),
   });
   if (!nextEntry) return null;
@@ -493,12 +554,41 @@ const attachDisconnectListener = (device) => {
   });
 };
 
+const connectGattWithRetry = async (device, maxAttempts = 2) => {
+  let lastError = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (manualDisconnectRequested) {
+      throw new Error("Bluetooth connection cancelled.");
+    }
+    try {
+      return await device.gatt.connect();
+    } catch (error) {
+      lastError = error;
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+  }
+  throw lastError;
+};
+
 const connectToBluetoothDevice = async (
   device,
   preferredServiceUuid = null,
   options = {},
 ) => {
-  const server = await device.gatt.connect();
+  if (printerDevice && printerDevice !== device && printerDevice.gatt?.connected) {
+    try {
+      await printerDevice.gatt.disconnect();
+    } catch (_) {
+      // Ignore cleanup disconnect failure on previous printer.
+    }
+  }
+
+  const server = await connectGattWithRetry(
+    device,
+    options?.maxConnectAttempts ?? 2,
+  );
   if (manualDisconnectRequested) {
     if (device.gatt?.connected) {
       await device.gatt.disconnect();
@@ -603,12 +693,20 @@ const findPermittedDevice = (permittedDevices, stored) => {
     const byId = permittedDevices.find((dev) => dev.id === stored.id);
     if (byId) return byId;
   }
-  if (stored.name) {
-    return (
-      permittedDevices.find(
-        (dev) => dev.name && dev.name === stored.name,
-      ) || null
+  const candidateNames = [stored.name, stored.rawName]
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value) => value.trim());
+  for (const candidateName of candidateNames) {
+    const exact = permittedDevices.find(
+      (dev) => typeof dev.name === "string" && dev.name.trim() === candidateName,
     );
+    if (exact) return exact;
+    const caseInsensitive = permittedDevices.find(
+      (dev) =>
+        typeof dev.name === "string" &&
+        dev.name.trim().toLowerCase() === candidateName.toLowerCase(),
+    );
+    if (caseInsensitive) return caseInsensitive;
   }
   return null;
 };
@@ -671,12 +769,15 @@ export const getSavedPrinterCompatibility = async (targetPrinter) => {
     return { compatible: false, reason: "not_paired" };
   }
 
-  if (!isBluetoothAutoReconnectSupported()) {
+  if (
+    !isBluetoothAutoReconnectSupported() &&
+    !hasMatchingRememberedDevice({ id: targetId, name: targetName })
+  ) {
     return { compatible: false, reason: "unsupported" };
   }
 
-  const permittedDevices = await navigator.bluetooth.getDevices();
-  const matched = findPermittedDevice(permittedDevices || [], {
+  const permittedDevices = await getPermittedOrRememberedBleDevices();
+  const matched = findPermittedDevice(permittedDevices, {
     id: targetId,
     name: targetName,
   });
@@ -778,8 +879,13 @@ export const autoConnectBluetoothPrinter = async ({
   const hasBleCandidate = candidateStoredDevices.some(
     (item) => !isSppPrinterEntry(item),
   );
+  const canAutoReconnectBle =
+    isBluetoothAutoReconnectSupported() ||
+    candidateStoredDevices.some(
+      (item) => !isSppPrinterEntry(item) && hasMatchingRememberedDevice(item),
+    );
 
-  if (!hasBleCandidate || !isBluetoothAutoReconnectSupported()) {
+  if (!hasBleCandidate || !canAutoReconnectBle) {
     return null;
   }
 
@@ -788,14 +894,14 @@ export const autoConnectBluetoothPrinter = async ({
 
   autoConnectPromise = (async () => {
     try {
-      const permittedBleDevices = await navigator.bluetooth.getDevices();
+      const permittedBleDevices = await getPermittedOrRememberedBleDevices();
 
       for (const stored of candidateStoredDevices) {
         if (manualDisconnectRequested) break;
         if (isSppPrinterEntry(stored)) continue;
 
         const bluetoothDevice = findPermittedDevice(
-          permittedBleDevices || [],
+          permittedBleDevices,
           stored,
         );
         if (!bluetoothDevice) continue;
@@ -809,6 +915,8 @@ export const autoConnectBluetoothPrinter = async ({
                 typeof autoConnect === "boolean"
                   ? autoConnect
                   : stored.autoConnect !== false,
+              maxConnectAttempts:
+                typeof bluetoothDevice.watchAdvertisements === "function" ? 1 : 2,
             },
           );
           return {
@@ -864,6 +972,7 @@ export const connectBluetoothPrinter = async (options = {}) => {
     deviceName = "",
     serviceUuid = null,
     forcePicker = false,
+    allowAllDevices = false,
     autoConnect,
   } = options;
 
@@ -893,14 +1002,15 @@ export const connectBluetoothPrinter = async (options = {}) => {
   if (
     (deviceId || deviceName) &&
     !forcePicker &&
-    isBluetoothAutoReconnectSupported()
+    (isBluetoothAutoReconnectSupported() ||
+      hasMatchingRememberedDevice({ id: deviceId, name: deviceName }))
   ) {
     connectionStatus = "connecting";
     notifyListeners();
 
     try {
-      const permittedDevices = await navigator.bluetooth.getDevices();
-      const matched = findPermittedDevice(permittedDevices || [], {
+      const permittedDevices = await getPermittedOrRememberedBleDevices();
+      const matched = findPermittedDevice(permittedDevices, {
         id: deviceId,
         name: deviceName,
       });
@@ -926,15 +1036,20 @@ export const connectBluetoothPrinter = async (options = {}) => {
   notifyListeners();
 
   try {
-    const requestOptions = deviceName
+    const requestOptions = allowAllDevices
       ? {
-          filters: [{ name: deviceName }],
+          acceptAllDevices: true,
           optionalServices: PRINTER_SERVICES,
         }
-      : {
-          filters: BLUETOOTH_PRINTER_FILTERS,
-          optionalServices: PRINTER_SERVICES,
-        };
+      : deviceName
+        ? {
+            filters: [{ name: deviceName }],
+            optionalServices: PRINTER_SERVICES,
+          }
+        : {
+            filters: BLUETOOTH_PRINTER_FILTERS,
+            optionalServices: PRINTER_SERVICES,
+          };
 
     const device = await navigator.bluetooth.requestDevice(requestOptions);
     return await connectToBluetoothDevice(device, serviceUuid, {
@@ -975,6 +1090,8 @@ const writeCharacteristic = async (bytes) => {
 
   if (printerCharacteristic.properties.writeWithoutResponse) {
     await printerCharacteristic.writeValueWithoutResponse(bytes);
+  } else if (typeof printerCharacteristic.writeValueWithResponse === "function") {
+    await printerCharacteristic.writeValueWithResponse(bytes);
   } else {
     await printerCharacteristic.writeValue(bytes);
   }

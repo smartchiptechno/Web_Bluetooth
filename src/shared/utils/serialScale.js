@@ -7,6 +7,7 @@ import {
 let scalePort = null;
 let scaleReader = null;
 let readTask = null;
+let pairedScalePort = null;
 let disconnectRequested = false;
 let autoConnectPromise = null;
 let disconnectPromise = null;
@@ -19,7 +20,7 @@ const DEFAULT_SERIAL_SETTINGS = {
   stopBits: 1,
 };
 export const BLUETOOTH_SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb";
-const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
 const SCALE_NOT_CONNECTED_MESSAGE =
   "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
 
@@ -38,6 +39,8 @@ const notifyScaleListeners = (event = {}) => {
 };
 
 export const isSerialScaleConnected = () => Boolean(scalePort);
+
+export const isPortUsedByScale = (port) => Boolean(port && scalePort === port);
 
 export const subscribeSerialScale = (listener) => {
   if (typeof listener !== "function") return () => {};
@@ -111,12 +114,69 @@ export const normalizeWeighingScaleSettings = (settings = {}) => {
   };
 };
 
+export const extractComPortFromText = (value) => {
+  if (typeof value !== "string") return "";
+  const match = value.match(/\b(COM\d+)\b/i);
+  return match ? match[1].toUpperCase() : "";
+};
+
+export const normalizeComPortValue = (value) => {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const extracted = extractComPortFromText(trimmed);
+  if (extracted) return extracted;
+  if (/^\d{1,3}$/.test(trimmed)) return `COM${trimmed}`;
+  const spacedCom = trimmed.match(/^com\s+(\d{1,3})$/i);
+  if (spacedCom) return `COM${spacedCom[1]}`;
+  return trimmed;
+};
+
+export const getPortComPort = (port) => {
+  const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
+  const explicitComCandidates = [
+    port?.comPort,
+    port?.portName,
+    port?.path,
+    info?.comPort,
+    info?.portName,
+    info?.path,
+  ];
+  for (const candidate of explicitComCandidates) {
+    const raw =
+      typeof candidate === "number"
+        ? String(candidate)
+        : typeof candidate === "string"
+          ? candidate.trim()
+          : "";
+    if (!raw) continue;
+    const normalized = normalizeComPortValue(raw);
+    if (/^COM\d+$/i.test(normalized)) {
+      return normalized.toUpperCase();
+    }
+  }
+
+  const labelCandidates = [
+    port?.name,
+    info?.bluetoothName,
+    info?.deviceName,
+    info?.name,
+    info?.productName,
+  ];
+  for (const candidate of labelCandidates) {
+    const extracted = extractComPortFromText(candidate);
+    if (extracted) return extracted;
+  }
+
+  return "";
+};
+
 export const toDbWeighingScaleSettings = (settings = {}, extra = {}) => {
   const normalized = normalizeWeighingScaleSettings(settings);
   const selectedScale =
     typeof extra.selectedScale === "string"
-      ? extra.selectedScale.trim()
-      : normalized.selectedScale;
+      ? normalizeComPortValue(extra.selectedScale)
+      : normalizeComPortValue(normalized.selectedScale);
   const autoConnect =
     typeof extra.autoConnect === "boolean"
       ? extra.autoConnect
@@ -168,6 +228,23 @@ export const setSerialScaleSettings = (settings) => {
   return normalized;
 };
 
+export const getPortDeviceName = (port) => {
+  const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
+  const candidates = [
+    port?.name,
+    info?.bluetoothName,
+    info?.deviceName,
+    info?.name,
+    info?.productName,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return "";
+};
+
 const saveSerialScaleConfig = (port, serialSettings, overrides = {}) => {
   const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
   const currentConfig = getStoredSerialScaleConfig();
@@ -176,19 +253,15 @@ const saveSerialScaleConfig = (port, serialSettings, overrides = {}) => {
     info.bluetoothServiceClassId.trim()
       ? info.bluetoothServiceClassId.trim()
       : null;
-  const fallbackScaleName =
-    bluetoothServiceClassId
-      ? "HC-05"
-      : currentConfig?.scaleName || "";
+  const portComPort = getPortComPort(port);
+  const overrideScaleName = normalizeComPortValue(overrides.scaleName);
+  const fallbackScaleName = currentConfig?.scaleName || "";
 
   setItemToLocalStorage(AppConstants.serialScale, {
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
     productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
     bluetoothServiceClassId,
-    scaleName:
-      typeof overrides.scaleName === "string" && overrides.scaleName.trim()
-        ? overrides.scaleName.trim()
-        : fallbackScaleName,
+    scaleName: portComPort || overrideScaleName || fallbackScaleName,
     portIndex: Number.isInteger(overrides.portIndex)
       ? overrides.portIndex
       : currentConfig && Number.isInteger(currentConfig.portIndex)
@@ -247,6 +320,26 @@ const getPrinterSppPortIndices = () => {
     .map((item) => item.portIndex);
 };
 
+const getAnalyzerSppPortIndex = () => {
+  const analyzerConfig = getItemFromLocalStorage(AppConstants.serialAnalyzer);
+  return Number.isInteger(analyzerConfig?.portIndex) &&
+    analyzerConfig.portIndex >= 0
+    ? analyzerConfig.portIndex
+    : null;
+};
+
+const getExcludedSppPortIndices = (config) => {
+  const excluded = new Set(getPrinterSppPortIndices());
+  if (Number.isInteger(config?.portIndex)) {
+    excluded.delete(config.portIndex);
+  }
+  const analyzerPortIndex = getAnalyzerSppPortIndex();
+  if (analyzerPortIndex !== null) {
+    excluded.add(analyzerPortIndex);
+  }
+  return Array.from(excluded);
+};
+
 const portMatchesSerialConfig = (port, config) => {
   const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
 
@@ -271,11 +364,18 @@ const portMatchesSerialConfig = (port, config) => {
 };
 
 const findMatchingSerialPorts = (permittedPorts, config) => {
-  const printerPortIndices = getPrinterSppPortIndices();
+  const excludedIndices = getExcludedSppPortIndices(config);
   const candidatePorts = permittedPorts.filter(
-    (_, index) =>
-      !printerPortIndices.includes(index) || index === config?.portIndex,
+    (_, index) => !excludedIndices.includes(index),
   );
+
+  if (
+    pairedScalePort &&
+    candidatePorts.includes(pairedScalePort) &&
+    portMatchesSerialConfig(pairedScalePort, config)
+  ) {
+    return [pairedScalePort];
+  }
 
   if (
     Number.isInteger(config?.portIndex) &&
@@ -307,37 +407,45 @@ const findMatchingSerialPorts = (permittedPorts, config) => {
   return matches;
 };
 
+const getPermittedPortIndex = async (port) => {
+  if (typeof navigator.serial?.getPorts !== "function") return null;
+  try {
+    const permittedPorts = await navigator.serial.getPorts();
+    if (Array.isArray(permittedPorts)) {
+      const idx = permittedPorts.indexOf(port);
+      if (idx >= 0) return idx;
+    }
+  } catch (_) {
+    // Optional portIndex lookup; UUID/USB matching still applies.
+  }
+  return null;
+};
+
 export const pairBluetoothSerialScale = async (options = {}) => {
   if (!isSerialScaleSupported()) {
     throw new Error(
-      "HC-05 Bluetooth scale pairing requires Chrome or Edge with Web Serial support."
+      "Bluetooth scale pairing requires Chrome or Edge with Web Serial support."
     );
   }
 
   const port = await requestSerialScalePort();
+  pairedScalePort = port;
   const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
   const serialSettings = normalizeSerialScaleSettings({
     ...getStoredSerialScaleSettings(),
     ...options,
   });
 
-  let portIndex = null;
-  if (typeof navigator.serial?.getPorts === "function") {
-    try {
-      const permittedPorts = await navigator.serial.getPorts();
-      if (Array.isArray(permittedPorts)) {
-        const idx = permittedPorts.indexOf(port);
-        if (idx >= 0) portIndex = idx;
-      }
-    } catch (_) {
-      // Optional portIndex lookup; UUID/USB matching still applies.
-    }
-  }
+  const portIndex = await getPermittedPortIndex(port);
 
+  const portComPort = getPortComPort(port);
+  const optionComPort = normalizeComPortValue(
+    options.comPort || options.scaleName || "",
+  );
   const resolvedName =
-    typeof options.scaleName === "string" && options.scaleName.trim()
-      ? options.scaleName.trim()
-      : "HC-05";
+    portComPort ||
+    optionComPort ||
+    (Number.isInteger(portIndex) ? `COM Port ${portIndex + 1}` : "COM Port");
 
   saveSerialScaleConfig(port, serialSettings, {
     scaleName: resolvedName,
@@ -350,6 +458,8 @@ export const pairBluetoothSerialScale = async (options = {}) => {
 
   return {
     scaleName: resolvedName,
+    comPort: resolvedName,
+    portIndex,
     bluetoothServiceClassId: info.bluetoothServiceClassId || null,
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
     productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
@@ -374,22 +484,44 @@ const openPortWithTimeout = async (
     Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
       ? Number(timeoutMs)
       : DEFAULT_CONNECT_TIMEOUT_MS;
+  const webSerialOptions = {
+    baudRate: serialSettings.baudRate,
+    dataBits: serialSettings.dataBits,
+    parity: serialSettings.parity,
+    stopBits: serialSettings.stopBits === 2 ? 2 : 1,
+  };
 
   let timerId = null;
   let timedOut = false;
 
+  const validateOpenedPort = async () => {
+    if (timedOut) {
+      await closePortSilently(port);
+      return;
+    }
+    if (!port?.readable || typeof port.readable.getReader !== "function") {
+      await closePortSilently(port);
+      throw new Error(SCALE_NOT_CONNECTED_MESSAGE);
+    }
+  };
+
   const openPromise = Promise.resolve()
-    .then(() => port.open(serialSettings))
-    .then(async () => {
-      if (timedOut) {
+    .then(() => port.open(webSerialOptions))
+    .then(
+      () => validateOpenedPort(),
+      async (openError) => {
+        const isAlreadyOpen =
+          openError?.name === "InvalidStateError" ||
+          /already open/i.test(String(openError?.message || ""));
+        if (!isAlreadyOpen || timedOut) {
+          throw openError;
+        }
         await closePortSilently(port);
-        return;
-      }
-      if (!port?.readable || typeof port.readable.getReader !== "function") {
-        await closePortSilently(port);
-        throw new Error(SCALE_NOT_CONNECTED_MESSAGE);
-      }
-    })
+        if (timedOut) return;
+        await port.open(webSerialOptions);
+        await validateOpenedPort();
+      },
+    )
     .catch((error) => {
       if (timedOut) return;
       if (error?.message?.startsWith("Weighing scale not connected")) {
@@ -429,6 +561,7 @@ const openSerialScale = async (
   await openPortWithTimeout(port, serialSettings, configOverrides?.timeoutMs);
 
   scalePort = port;
+  pairedScalePort = port;
   disconnectRequested = false;
   saveSerialScaleConfig(port, serialSettings, configOverrides);
   notifyScaleListeners();
@@ -548,18 +681,36 @@ export const connectSerialScale = async (
     );
   }
 
-  const port = await requestSerialScalePort();
+  if (disconnectPromise) await disconnectPromise;
   const serialSettings = options?.serialSettings
     ? normalizeSerialScaleSettings(options.serialSettings)
     : getStoredSerialScaleSettings();
   if (Number.isFinite(Number(baudRate)) && Number(baudRate) > 0) {
     serialSettings.baudRate = Number(baudRate);
   }
+
+  if (scalePort) {
+    return {
+      connected: true,
+      alreadyConnected: true,
+      baudRate: serialSettings.baudRate,
+    };
+  }
+
+  const port = await requestSerialScalePort();
+  pairedScalePort = port;
+  const portIndex = await getPermittedPortIndex(port);
   await openSerialScale(port, onWeight, onError, serialSettings, {
     scaleName: options?.scaleName,
+    portIndex: portIndex !== null ? portIndex : undefined,
     autoConnect: options?.autoConnect,
     timeoutMs: options?.timeoutMs,
   });
+  return {
+    connected: true,
+    alreadyConnected: false,
+    baudRate: serialSettings.baudRate,
+  };
 };
 
 export const autoConnectSerialScale = async (
@@ -669,6 +820,10 @@ export const reconnectSavedSerialScale = async (
   let resolvedPortIndex = null;
   if (isNameCompatible && typeof navigator.serial.getPorts === "function") {
     const permittedPorts = await navigator.serial.getPorts();
+    const excludedIndices = getExcludedSppPortIndices(config);
+    const nonExcludedPorts = permittedPorts.filter(
+      (_, idx) => !excludedIndices.includes(idx),
+    );
     if (config) {
       const matchingPorts = findMatchingSerialPorts(permittedPorts, config);
       if (matchingPorts.length === 1) {
@@ -678,16 +833,12 @@ export const reconnectSavedSerialScale = async (
       } else if (
         options?.preferStoredPort &&
         matchingPorts.length === 0 &&
-        permittedPorts.length === 1
+        nonExcludedPorts.length === 1
       ) {
-        port = permittedPorts[0];
+        port = nonExcludedPorts[0];
       }
-    } else if (!hasSelectedScaleFilter && permittedPorts.length > 0) {
-      const printerIndices = getPrinterSppPortIndices();
-      const nonPrinterPorts = permittedPorts.filter(
-        (_, idx) => !printerIndices.includes(idx),
-      );
-      const bluetoothPort = nonPrinterPorts.find((permittedPort) => {
+    } else if (!hasSelectedScaleFilter && nonExcludedPorts.length > 0) {
+      const bluetoothPort = nonExcludedPorts.find((permittedPort) => {
         const info =
           typeof permittedPort?.getInfo === "function"
             ? permittedPort.getInfo()
@@ -700,7 +851,7 @@ export const reconnectSavedSerialScale = async (
       });
       port =
         bluetoothPort ||
-        (nonPrinterPorts.length === 1 ? nonPrinterPorts[0] : null);
+        (nonExcludedPorts.length === 1 ? nonExcludedPorts[0] : null);
     }
     if (port) {
       const idx = permittedPorts.indexOf(port);
@@ -711,18 +862,10 @@ export const reconnectSavedSerialScale = async (
   let openedFromPicker = false;
   if (!port) {
     port = await requestSerialScalePort();
+    pairedScalePort = port;
     openedFromPicker = true;
-    if (typeof navigator.serial?.getPorts === "function") {
-      try {
-        const latestPorts = await navigator.serial.getPorts();
-        if (Array.isArray(latestPorts)) {
-          const idx = latestPorts.indexOf(port);
-          if (idx >= 0) resolvedPortIndex = idx;
-        }
-      } catch (_) {
-        // Optional portIndex lookup.
-      }
-    }
+    const idx = await getPermittedPortIndex(port);
+    if (idx !== null) resolvedPortIndex = idx;
   }
 
   const overrideName =
@@ -755,9 +898,9 @@ export const disconnectSerialScale = async () => {
   disconnectRequested = true;
   disconnectPromise = (async () => {
     try {
-      if (scaleReader) await scaleReader.cancel();
-      if (readTask) await readTask;
-      await port.close();
+      if (scaleReader) await scaleReader.cancel().catch(() => {});
+      if (readTask) await readTask.catch(() => {});
+      await closePortSilently(port);
     } finally {
       scaleReader = null;
       readTask = null;

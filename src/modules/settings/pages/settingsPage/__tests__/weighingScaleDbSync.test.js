@@ -172,9 +172,13 @@ describe("Weighing scale settings DB persistence", () => {
       disconnectSerialScale,
     } = require("../../../../../shared/utils/serialScale");
     const {
+      disconnectSerialAnalyzer,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    const {
       disconnectBluetoothPrinter,
     } = require("../../../../../shared/utils/bluetoothPrinter");
     await disconnectSerialScale();
+    await disconnectSerialAnalyzer();
     await disconnectBluetoothPrinter();
     delete navigator.serial;
     delete navigator.bluetooth;
@@ -305,8 +309,9 @@ describe("Weighing scale settings DB persistence", () => {
     );
   });
 
-  test("SettingsPage pairs HC-05 Bluetooth weighing scale, toggles autoConnect, and saves to DB", async () => {
+  test("SettingsPage pairs Bluetooth weighing scale using COM port, toggles autoConnect, and saves to DB", async () => {
     const btSerialPort = {
+      name: "Standard Serial over Bluetooth link (COM5)",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -323,7 +328,7 @@ describe("Weighing scale settings DB persistence", () => {
         ...mockDeviceData,
         weighingScaleSettings: {
           ...mockDeviceData.weighingScaleSettings,
-          selectedScale: "HC-05",
+          selectedScale: "COM5",
           autoConnect: true,
         },
       },
@@ -344,7 +349,7 @@ describe("Weighing scale settings DB persistence", () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText(/Weighing Scale Selection/i).value).toBe(
-        "HC-05"
+        "COM5"
       )
     );
 
@@ -360,7 +365,7 @@ describe("Weighing scale settings DB persistence", () => {
       expect.objectContaining({
         id: "0010001",
         weighingScaleSettings: expect.objectContaining({
-          selectedScale: "HC-05",
+          selectedScale: "COM5",
           autoConnect: true,
         }),
       })
@@ -557,7 +562,7 @@ describe("Weighing scale settings DB persistence", () => {
     );
     expect(navigator.serial.requestPort).not.toHaveBeenCalled();
     expect(
-      await screen.findByRole("button", { name: /Disconnect HC-05/i })
+      await screen.findByRole("button", { name: /Disconnect Scale \(HC-05\)/i })
     ).toBeInTheDocument();
 
     unmount();
@@ -584,7 +589,7 @@ describe("Weighing scale settings DB persistence", () => {
     delete navigator.serial;
   });
 
-  test("CollectionPage Connect HC-05 button connects directly without showing Bluetooth picker when autoConnect is enabled", async () => {
+  test("CollectionPage Connect Weighing Scale button connects directly without showing Bluetooth picker when autoConnect is enabled", async () => {
     let finishRead;
     const btSerialPort = {
       open: jest.fn().mockResolvedValue(undefined),
@@ -634,19 +639,19 @@ describe("Weighing scale settings DB persistence", () => {
     render(<CollectionPage />);
 
     const disconnectBtn = await screen.findByRole("button", {
-      name: /Disconnect HC-05/i,
+      name: /Disconnect Scale \(HC-05\)/i,
     });
     fireEvent.click(disconnectBtn);
 
     const connectBtns = await screen.findAllByRole("button", {
-      name: /^Connect HC-05$/i,
+      name: /^Connect Weighing Scale \(HC-05\)$/i,
     });
     expect(connectBtns).toHaveLength(1);
     fireEvent.click(connectBtns[0]);
 
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: /Disconnect HC-05/i })
+        screen.getByRole("button", { name: /Disconnect Scale \(HC-05\)/i })
       ).toBeInTheDocument()
     );
     expect(navigator.serial.requestPort).not.toHaveBeenCalled();
@@ -757,7 +762,7 @@ describe("Weighing scale settings DB persistence", () => {
         ...mockDeviceData,
         weighingScaleSettings: {
           ...mockDeviceData.weighingScaleSettings,
-          selectedScale: "HC-05",
+          selectedScale: "COM Port",
           autoConnect: true,
         },
       },
@@ -774,7 +779,7 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pair Bluetooth/i }));
     await waitFor(() =>
       expect(screen.getByLabelText(/Weighing Scale Selection/i).value).toBe(
-        "HC-05"
+        "COM Port"
       )
     );
 
@@ -857,6 +862,8 @@ describe("Weighing scale settings DB persistence", () => {
     render(<SettingsPage />);
 
     fireEvent.click(screen.getByRole("tab", { name: /Bluetooth Printer/i }));
+    const printerInput = screen.getByLabelText(/Bluetooth Printer Selection/i);
+    expect(printerInput).toHaveAttribute("readonly");
     expect(
       screen.queryByRole("button", { name: /Pair Windows BT Printer/i })
     ).not.toBeInTheDocument();
@@ -868,15 +875,10 @@ describe("Weighing scale settings DB persistence", () => {
     await waitFor(() =>
       expect(navigator.bluetooth.requestDevice).toHaveBeenCalledTimes(1)
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText(/Bluetooth Printer Selection/i).value).toBe(
-        "printer-2"
-      )
-    );
+    await waitFor(() => expect(printerInput.value).toBe("RPP02N"));
 
-    fireEvent.change(screen.getByLabelText(/Bluetooth Printer Selection/i), {
-      target: { value: "printer-1" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /^Select MPT-II$/i }));
+    expect(printerInput.value).toBe("MPT-II");
     fireEvent.click(
       document.getElementById("printer-settings-auto-connect-switch")
     );
@@ -1033,6 +1035,73 @@ describe("Weighing scale settings DB persistence", () => {
     );
     expect(mockPrinter.gatt.connect).toHaveBeenCalledTimes(1);
     expect(navigator.bluetooth.requestDevice).not.toHaveBeenCalled();
+  });
+
+  test("CollectionPage auto-connects paired Bluetooth printer on load when autoConnect is enabled", async () => {
+    const mockCharacteristic = {
+      properties: { write: true, writeWithoutResponse: false },
+      writeValue: jest.fn().mockResolvedValue(undefined),
+    };
+    const mockPrinter = {
+      id: "printer-auto-1",
+      name: "MPT-II",
+      gatt: {
+        connected: false,
+        connect: jest.fn(async function connect() {
+          this.connected = true;
+          return {
+            getPrimaryService: jest.fn().mockResolvedValue({
+              getCharacteristics: jest
+                .fn()
+                .mockResolvedValue([mockCharacteristic]),
+            }),
+          };
+        }),
+        disconnect: jest.fn(async function disconnect() {
+          this.connected = false;
+        }),
+      },
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    };
+
+    localStorage.setItem(
+      "bluetoothDevices",
+      JSON.stringify([
+        {
+          id: "printer-auto-1",
+          rawName: "MPT-II",
+          name: "MPT-II",
+          serviceUuid: 0xffe0,
+          autoConnect: true,
+          lastConnectedAt: "2026-12-16T05:00:00.000Z",
+        },
+      ])
+    );
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      bluetoothPrinterSettings: {
+        selectedPrinter: "MPT-II",
+        deviceId: "printer-auto-1",
+        serviceUuid: 0xffe0,
+        autoConnect: true,
+      },
+    };
+
+    navigator.bluetooth = {
+      requestDevice: jest.fn(),
+      getDevices: jest.fn().mockResolvedValue([mockPrinter]),
+    };
+
+    render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect \(MPT-II\)/i });
+    expect(mockPrinter.gatt.connect).toHaveBeenCalledTimes(1);
+    expect(navigator.bluetooth.requestDevice).not.toHaveBeenCalled();
+    expect(mockSuccessToast).toHaveBeenCalledWith(
+      "MPT-II connected automatically."
+    );
   });
 
   test("CollectionPage displays separate Cow and Buf samples, Avg FAT, and Avg SNF in Detailed Shift Data", async () => {
@@ -1283,5 +1352,425 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.click(manualEditButtons[0]);
 
     expect(await screen.findByText("QTY (MANUAL)")).toBeInTheDocument();
+  });
+
+  test("SettingsPage Milk Analyzer Bluetooth reads live serial data into the received data text box", async () => {
+    let pushChunk;
+    let finishRead;
+    let readCall = 0;
+    const analyzerPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readCall += 1;
+            if (readCall === 1) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+    const origDecoder = global.TextDecoder;
+    global.TextDecoder = class {
+      decode(value) {
+        return value ? String.fromCharCode(...value) : "";
+      }
+    };
+
+    render(<SettingsPage />);
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Milk Analyzer Bluetooth/i })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Pair Analyzer/i }));
+    await waitFor(() =>
+      expect(navigator.serial.requestPort).toHaveBeenCalledTimes(1)
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Connect & Read/i }));
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const sampleFrame = "(04.208.50028.0000.00000000000)";
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(sampleFrame, (c) => c.charCodeAt(0))
+      ),
+      done: false,
+    });
+
+    const dataBox = screen.getByLabelText(/Analyzer Received Data/i);
+    await waitFor(() => expect(dataBox.value).toBe(sampleFrame));
+    expect(
+      await screen.findByText(/Parsed -> FAT: 4\.2% \| SNF: 8\.5%/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Clear$/i }));
+    expect(dataBox.value).toBe("");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Disconnect Analyzer/i })
+    );
+    await screen.findByRole("button", { name: /Connect & Read/i });
+
+    if (origDecoder) global.TextDecoder = origDecoder;
+    else delete global.TextDecoder;
+    delete navigator.serial;
+  });
+
+  test("SettingsPage pairs analyzer Bluetooth COM port and saves it with analyzer settings to DB", async () => {
+    const analyzerPort = {
+      name: "Standard Serial over Bluetooth link (COM6)",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+
+    mockEditDevice.mockResolvedValueOnce({
+      device: {
+        ...mockDeviceData,
+        analyzerSettings: {
+          baudRate: 19200,
+          dataBits: 8,
+          parityBit: "none",
+          stopBit: 1,
+          selectedAnalyzer: "COM6",
+          autoConnect: true,
+        },
+      },
+    });
+
+    render(<SettingsPage />);
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Milk Analyzer Bluetooth/i })
+    );
+
+    const analyzerInput = screen.getByLabelText(/Milk Analyzer Selection/i);
+    fireEvent.click(screen.getByRole("button", { name: /Pair Analyzer/i }));
+
+    await waitFor(() =>
+      expect(analyzerInput.value).toBe("COM6")
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Milk Analyzer Auto Connect/i })
+    );
+    fireEvent.change(screen.getByLabelText(/Serial Speed \(Baud\)/i), {
+      target: { value: "19200" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Settings/i }));
+
+    await waitFor(() => expect(mockEditDevice).toHaveBeenCalledTimes(1));
+    expect(mockEditDevice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "0010001",
+        analyzerSettings: expect.objectContaining({
+          baudRate: 19200,
+          dataBits: 8,
+          parityBit: "none",
+          stopBit: 1,
+          selectedAnalyzer: "COM6",
+          autoConnect: true,
+        }),
+      })
+    );
+
+    delete navigator.serial;
+  });
+
+  test("CollectionPage auto-connects paired Bluetooth analyzer on load when autoConnect is enabled", async () => {
+    let finishRead;
+    const analyzerPort = {
+      comPort: "COM6",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(
+            () =>
+              new Promise((resolve) => {
+                finishRead = resolve;
+              })
+          ),
+          cancel: jest.fn(async () => finishRead?.({ done: true })),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+
+    const {
+      pairBluetoothSerialAnalyzer,
+      disconnectSerialAnalyzer,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+
+    await pairBluetoothSerialAnalyzer({ autoConnect: true });
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      analyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "COM6",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", {
+      name: /Disconnect Analyzer \(COM6\)/i,
+    });
+    expect(navigator.serial.requestPort).toHaveBeenCalledTimes(1);
+    expect(analyzerPort.open).toHaveBeenCalledTimes(1);
+    expect(mockSuccessToast).toHaveBeenCalledWith(
+      "COM6 connected automatically."
+    );
+
+    unmount();
+    await disconnectSerialAnalyzer();
+    delete navigator.serial;
+  });
+
+  test("CollectionPage automatically connects both paired Bluetooth analyzer and weighing scale when autoConnect is enabled", async () => {
+    let finishScaleRead;
+    let finishAnalyzerRead;
+    const scalePortCandidate = {
+      comPort: "COM5",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(
+            () =>
+              new Promise((resolve) => {
+                finishScaleRead = resolve;
+              })
+          ),
+          cancel: jest.fn(async () => finishScaleRead?.({ done: true })),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    const analyzerPortCandidate = {
+      comPort: "COM6",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(
+            () =>
+              new Promise((resolve) => {
+                finishAnalyzerRead = resolve;
+              })
+          ),
+          cancel: jest.fn(async () => finishAnalyzerRead?.({ done: true })),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+
+    navigator.serial = {
+      requestPort: jest
+        .fn()
+        .mockResolvedValueOnce(scalePortCandidate)
+        .mockResolvedValueOnce(analyzerPortCandidate),
+      getPorts: jest
+        .fn()
+        .mockResolvedValue([scalePortCandidate, analyzerPortCandidate]),
+    };
+
+    const {
+      pairBluetoothSerialScale,
+      disconnectSerialScale,
+    } = require("../../../../../shared/utils/serialScale");
+    const {
+      pairBluetoothSerialAnalyzer,
+      disconnectSerialAnalyzer,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+
+    await pairBluetoothSerialScale({ autoConnect: true });
+    await pairBluetoothSerialAnalyzer({ autoConnect: true });
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      weighingScaleSettings: {
+        baudRate: 2400,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        tareCommand: "T",
+        autoTare: true,
+        accuracy: 100,
+        selectedScale: "COM5",
+        autoConnect: true,
+      },
+      analyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "COM6",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", {
+      name: /Disconnect Scale \(COM5\)/i,
+    });
+    await screen.findByRole("button", {
+      name: /Disconnect Analyzer \(COM6\)/i,
+    });
+
+    expect(scalePortCandidate.open).toHaveBeenCalledTimes(1);
+    expect(analyzerPortCandidate.open).toHaveBeenCalledTimes(1);
+    expect(mockSuccessToast).toHaveBeenCalledWith(
+      "COM5 connected automatically."
+    );
+    expect(mockSuccessToast).toHaveBeenCalledWith(
+      "COM6 connected automatically."
+    );
+    expect(mockErrorToast).not.toHaveBeenCalled();
+
+    unmount();
+    await disconnectSerialScale();
+    await disconnectSerialAnalyzer();
+    delete navigator.serial;
+  });
+
+  test("CollectionPage parses 31-char (...) analyzer frame into FAT and SNF in AUTO mode", async () => {
+    let pushChunk;
+    let finishRead;
+    let readCall = 0;
+    const analyzerPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readCall += 1;
+            if (readCall === 1) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+    const origDecoder = global.TextDecoder;
+    global.TextDecoder = class {
+      decode(value) {
+        return value ? String.fromCharCode(...value) : "";
+      }
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "C" }],
+      snfCowTable: { "4.2": [{ "8.5": 35.5 }] },
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        fatMode: "1",
+        useCowSnf: "Y",
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "EKO Ultra",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const codeInput = document.querySelector('input[name="code"]');
+    fireEvent.change(codeInput, { target: { name: "code", value: "1" } });
+    fireEvent.blur(codeInput);
+
+    const fatInput = await waitFor(() => {
+      const el = document.querySelector('input[name="fat"]');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+    const snfInput = document.querySelector('input[name="snf"]');
+
+    const frame = "(04.208.50028.0000.00000000000)";
+    pushChunk({
+      value: Uint8Array.from(Array.from(frame, (c) => c.charCodeAt(0))),
+      done: false,
+    });
+
+    await waitFor(() => expect(fatInput.value).toBe("4.2"));
+    expect(snfInput.value).toBe("8.5");
+
+    unmount();
+    const {
+      disconnectSerialAnalyzer,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    await disconnectSerialAnalyzer();
+    if (origDecoder) global.TextDecoder = origDecoder;
+    else delete global.TextDecoder;
+    delete navigator.serial;
   });
 });

@@ -438,4 +438,111 @@ describe("weighing scale auto-connect", () => {
     );
     expect(isSerialScaleConnected()).toBe(false);
   });
+
+  test("saves COM port number instead of Bluetooth device name when available", async () => {
+    const namedPort = {
+      name: "Standard Serial over Bluetooth link (COM5)",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+    };
+    const unnamedPort = {
+      name: "WeighMate-BT",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+    };
+    navigator.serial = {
+      requestPort: jest
+        .fn()
+        .mockResolvedValueOnce(namedPort)
+        .mockResolvedValueOnce(unnamedPort),
+      getPorts: jest.fn().mockResolvedValue([namedPort, unnamedPort]),
+    };
+
+    const firstPaired = await pairBluetoothSerialScale({ autoConnect: true });
+    expect(firstPaired.scaleName).toBe("COM5");
+    expect(firstPaired.comPort).toBe("COM5");
+    expect(getStoredSerialScaleConfig().scaleName).toBe("COM5");
+
+    const secondPaired = await pairBluetoothSerialScale({ autoConnect: true });
+    expect(secondPaired.scaleName).toBe("COM Port 2");
+    expect(secondPaired.scaleName).not.toBe("WeighMate-BT");
+    expect(secondPaired.scaleName).not.toBe("HC-05");
+  });
+
+  test("excludes analyzer Bluetooth SPP port and connects scale port cleanly when both are paired", async () => {
+    const analyzerPort = createSerialPort(undefined, undefined);
+    analyzerPort.getInfo = jest.fn(() => ({
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+    }));
+    const scalePortCandidate = createSerialPort(undefined, undefined);
+    scalePortCandidate.getInfo = jest.fn(() => ({
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+    }));
+
+    setItemToLocalStorage(AppConstants.serialAnalyzer, {
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      portIndex: 0,
+      selectedAnalyzer: "EKO Ultra",
+      baudRate: 9600,
+    });
+    setItemToLocalStorage(AppConstants.serialScale, {
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      portIndex: null,
+      scaleName: "COM5",
+      baudRate: 2400,
+      autoConnect: true,
+    });
+
+    navigator.serial = {
+      requestPort: jest.fn(),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort, scalePortCandidate]),
+    };
+
+    await expect(autoConnectSerialScale(jest.fn(), jest.fn())).resolves.toEqual({
+      connected: true,
+      alreadyConnected: false,
+      baudRate: 2400,
+    });
+    expect(analyzerPort.open).not.toHaveBeenCalled();
+    expect(scalePortCandidate.open).toHaveBeenCalledTimes(1);
+    expect(getStoredSerialScaleConfig().portIndex).toBe(1);
+  });
+
+  test("connectSerialScale saves portIndex and recovers when port.open throws InvalidStateError", async () => {
+    const alreadyOpenError = new Error("The port is already open.");
+    alreadyOpenError.name = "InvalidStateError";
+    const scalePortCandidate = createSerialPort(undefined, undefined);
+    scalePortCandidate.getInfo = jest.fn(() => ({
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+    }));
+    scalePortCandidate.open = jest
+      .fn()
+      .mockRejectedValueOnce(alreadyOpenError)
+      .mockResolvedValueOnce(undefined);
+
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(scalePortCandidate),
+      getPorts: jest.fn().mockResolvedValue([scalePortCandidate]),
+    };
+
+    await expect(
+      connectSerialScale(undefined, undefined, 9600, { scaleName: "Scale-BT" })
+    ).resolves.toEqual({
+      connected: true,
+      alreadyConnected: false,
+      baudRate: 9600,
+    });
+    expect(scalePortCandidate.close).toHaveBeenCalledTimes(1);
+    expect(scalePortCandidate.open).toHaveBeenCalledTimes(2);
+    expect(getStoredSerialScaleConfig()).toMatchObject({
+      scaleName: "Scale-BT",
+      portIndex: 0,
+    });
+  });
 });

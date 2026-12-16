@@ -1,4 +1,14 @@
-import { BLUETOOTH_SPP_UUID } from "./serialScale";
+import {
+  AppConstants,
+  getItemFromLocalStorage,
+  setItemToLocalStorage,
+} from "./localStorage";
+import {
+  BLUETOOTH_SPP_UUID,
+  getPortComPort,
+  isPortUsedByScale,
+  normalizeComPortValue,
+} from "./serialScale";
 
 const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
   baudRate: 9600,
@@ -8,12 +18,52 @@ const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
 };
 
 const VALID_STOP_BITS = [1, 1.5, 2];
+export const ANALYZER_FRAME_LENGTH = 31;
+const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
+const ANALYZER_NOT_CONNECTED_MESSAGE =
+  "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+
+let analyzerPort = null;
+let analyzerReader = null;
+let analyzerReadTask = null;
+let pairedAnalyzerPort = null;
+let disconnectRequested = false;
+let autoConnectPromise = null;
+let disconnectPromise = null;
+const listeners = new Set();
+
+const notifyAnalyzerListeners = (event = {}) => {
+  const state = {
+    connected: Boolean(analyzerPort),
+    ...event,
+  };
+  listeners.forEach((listener) => {
+    try {
+      listener(state);
+    } catch (_) {
+      // Isolate subscriber errors so analyzer updates reach every listener.
+    }
+  });
+};
+
+export const isSerialAnalyzerConnected = () => Boolean(analyzerPort);
+
+export const subscribeSerialAnalyzer = (listener) => {
+  if (typeof listener !== "function") return () => {};
+  listeners.add(listener);
+  listener({ connected: isSerialAnalyzerConnected() });
+  return () => {
+    listeners.delete(listener);
+  };
+};
 
 export const normalizeSerialAnalyzerSettings = (settings = {}) => {
-  const baudRate = parseInt(String(settings.baudRate ?? ""), 10);
-  const dataBits = Number(settings.dataBits);
-  const rawStopBits = Number(settings.stopBits ?? settings.stopBit);
-  const parity = settings.parity ?? settings.parityBit;
+  const safeSettings =
+    settings && typeof settings === "object" ? settings : {};
+  const baudRate = parseInt(String(safeSettings.baudRate ?? ""), 10);
+  const dataBits = Number(safeSettings.dataBits);
+  const rawStopBits = Number(safeSettings.stopBits ?? safeSettings.stopBit);
+  const parity = safeSettings.parity ?? safeSettings.parityBit;
 
   return {
     baudRate:
@@ -26,22 +76,49 @@ export const normalizeSerialAnalyzerSettings = (settings = {}) => {
   };
 };
 
-export const normalizeAnalyzerSettings = (settings = {}) => ({
-  ...normalizeSerialAnalyzerSettings(settings),
-  selectedAnalyzer:
-    typeof settings.selectedAnalyzer === "string"
-      ? settings.selectedAnalyzer.trim()
-      : "",
-  autoConnect:
-    settings.autoConnect === true || settings.autoConnect === "Y",
-});
+export const normalizeAnalyzerSettings = (settings = {}) => {
+  const safeSettings =
+    settings && typeof settings === "object" ? settings : {};
+  return {
+    ...normalizeSerialAnalyzerSettings(safeSettings),
+    selectedAnalyzer:
+      typeof safeSettings.selectedAnalyzer === "string"
+        ? safeSettings.selectedAnalyzer.trim()
+        : "",
+    autoConnect:
+      safeSettings.autoConnect === true || safeSettings.autoConnect === "Y",
+  };
+};
+
+export const setSerialAnalyzerSettings = (settings = {}) => {
+  const currentConfig = getStoredSerialAnalyzerConfig() || {};
+  const normalized = normalizeAnalyzerSettings({
+    ...currentConfig,
+    ...settings,
+  });
+  setItemToLocalStorage(AppConstants.serialAnalyzer, {
+    ...currentConfig,
+    ...normalized,
+  });
+  return normalized;
+};
+
+export const setSerialAnalyzerAutoConnect = (autoConnect) => {
+  const config = getStoredSerialAnalyzerConfig();
+  if (!config) return;
+
+  setItemToLocalStorage(AppConstants.serialAnalyzer, {
+    ...config,
+    autoConnect: Boolean(autoConnect),
+  });
+};
 
 export const toDbAnalyzerSettings = (settings = {}, extra = {}) => {
   const normalized = normalizeAnalyzerSettings(settings);
   const selectedAnalyzer =
     typeof extra.selectedAnalyzer === "string"
-      ? extra.selectedAnalyzer.trim()
-      : normalized.selectedAnalyzer;
+      ? normalizeComPortValue(extra.selectedAnalyzer)
+      : normalizeComPortValue(normalized.selectedAnalyzer);
   const autoConnect =
     typeof extra.autoConnect === "boolean"
       ? extra.autoConnect
@@ -55,6 +132,55 @@ export const toDbAnalyzerSettings = (settings = {}, extra = {}) => {
     selectedAnalyzer,
     autoConnect,
   };
+};
+
+export const getStoredSerialAnalyzerConfig = () => {
+  const raw = getItemFromLocalStorage(AppConstants.serialAnalyzer);
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    ...normalizeAnalyzerSettings(raw),
+    vendorId: Number.isInteger(raw.vendorId) ? raw.vendorId : null,
+    productId: Number.isInteger(raw.productId) ? raw.productId : null,
+    bluetoothServiceClassId:
+      typeof raw.bluetoothServiceClassId === "string" &&
+      raw.bluetoothServiceClassId.trim()
+        ? raw.bluetoothServiceClassId.trim()
+        : null,
+    portIndex: Number.isInteger(raw.portIndex) ? raw.portIndex : null,
+  };
+};
+
+const saveSerialAnalyzerConfig = (port, settings, overrides = {}) => {
+  const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
+  const currentConfig = getStoredSerialAnalyzerConfig();
+  const serialSettings = normalizeSerialAnalyzerSettings(settings);
+  const bluetoothServiceClassId =
+    typeof info.bluetoothServiceClassId === "string" &&
+    info.bluetoothServiceClassId.trim()
+      ? info.bluetoothServiceClassId.trim()
+      : null;
+  const portComPort = getPortComPort(port);
+  const overrideAnalyzer = normalizeComPortValue(overrides.selectedAnalyzer);
+
+  setItemToLocalStorage(AppConstants.serialAnalyzer, {
+    vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
+    productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
+    bluetoothServiceClassId,
+    selectedAnalyzer:
+      portComPort || overrideAnalyzer || currentConfig?.selectedAnalyzer || "",
+    portIndex: Number.isInteger(overrides.portIndex)
+      ? overrides.portIndex
+      : currentConfig && Number.isInteger(currentConfig.portIndex)
+        ? currentConfig.portIndex
+        : null,
+    ...serialSettings,
+    autoConnect:
+      typeof overrides.autoConnect === "boolean"
+        ? overrides.autoConnect
+        : currentConfig
+          ? currentConfig.autoConnect
+          : false,
+  });
 };
 
 export const isSerialAnalyzerSupported = () =>
@@ -75,6 +201,188 @@ const requestSerialAnalyzerPort = async () => {
   }
 };
 
+const closePortSilently = async (port) => {
+  if (typeof port?.close !== "function") return;
+  try {
+    await port.close();
+  } catch (_) {
+    // Ignore cleanup close errors when connection fails or times out.
+  }
+};
+
+const openPortWithTimeout = async (
+  port,
+  serialSettings,
+  timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS
+) => {
+  const effectiveTimeoutMs =
+    Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : DEFAULT_CONNECT_TIMEOUT_MS;
+  // Web Serial API only accepts 1 or 2 for stopBits.
+  const webSerialOptions = {
+    baudRate: serialSettings.baudRate,
+    dataBits: serialSettings.dataBits,
+    parity: serialSettings.parity,
+    stopBits: serialSettings.stopBits === 2 ? 2 : 1,
+  };
+
+  let timerId = null;
+  let timedOut = false;
+
+  const validateOpenedPort = async () => {
+    if (timedOut) {
+      await closePortSilently(port);
+      return;
+    }
+    if (!port?.readable || typeof port.readable.getReader !== "function") {
+      await closePortSilently(port);
+      throw new Error(ANALYZER_NOT_CONNECTED_MESSAGE);
+    }
+  };
+
+  const openPromise = Promise.resolve()
+    .then(() => port.open(webSerialOptions))
+    .then(
+      () => validateOpenedPort(),
+      async (openError) => {
+        const isAlreadyOpen =
+          openError?.name === "InvalidStateError" ||
+          /already open/i.test(String(openError?.message || ""));
+        if (!isAlreadyOpen || timedOut) {
+          throw openError;
+        }
+        await closePortSilently(port);
+        if (timedOut) return;
+        await port.open(webSerialOptions);
+        await validateOpenedPort();
+      },
+    )
+    .catch((error) => {
+      if (timedOut) return;
+      if (error?.message?.startsWith("Milk analyzer not connected")) {
+        throw error;
+      }
+      throw new Error(ANALYZER_NOT_CONNECTED_MESSAGE);
+    });
+
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      timedOut = true;
+      reject(new Error(ANALYZER_NOT_CONNECTED_MESSAGE));
+    }, effectiveTimeoutMs);
+  });
+
+  try {
+    await Promise.race([openPromise, timeoutPromise]);
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+};
+
+const portMatchesAnalyzerConfig = (port, config) => {
+  if (!config) return false;
+  const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
+
+  if (config.bluetoothServiceClassId) {
+    return (
+      String(info.bluetoothServiceClassId || "").toLowerCase() ===
+      config.bluetoothServiceClassId.toLowerCase()
+    );
+  }
+
+  if (config.vendorId === null && config.productId === null) {
+    return (
+      !Number.isInteger(info.usbVendorId) &&
+      !Number.isInteger(info.usbProductId)
+    );
+  }
+
+  return (
+    (config.vendorId === null || info.usbVendorId === config.vendorId) &&
+    (config.productId === null || info.usbProductId === config.productId)
+  );
+};
+
+const getExcludedAnalyzerPortIndices = (config) => {
+  const excluded = new Set();
+  const storedDevices = getItemFromLocalStorage(AppConstants.bluetoothDevices);
+  if (Array.isArray(storedDevices)) {
+    storedDevices.forEach((item) => {
+      if (
+        item &&
+        (item.transport === "spp" ||
+          String(item.serviceUuid || "").toLowerCase() === BLUETOOTH_SPP_UUID) &&
+        Number.isInteger(item.portIndex)
+      ) {
+        excluded.add(item.portIndex);
+      }
+    });
+  }
+  const scaleConfig = getItemFromLocalStorage(AppConstants.serialScale);
+  if (Number.isInteger(scaleConfig?.portIndex) && scaleConfig.portIndex >= 0) {
+    excluded.add(scaleConfig.portIndex);
+  }
+  if (Number.isInteger(config?.portIndex) && config.portIndex !== scaleConfig?.portIndex) {
+    excluded.delete(config.portIndex);
+  }
+  return Array.from(excluded);
+};
+
+const resolvePermittedAnalyzerPort = async (config) => {
+  if (typeof navigator.serial?.getPorts !== "function") {
+    return pairedAnalyzerPort;
+  }
+
+  const permittedPorts = await navigator.serial.getPorts();
+  if (!Array.isArray(permittedPorts) || permittedPorts.length === 0) {
+    return null;
+  }
+
+  const excludedIndices = getExcludedAnalyzerPortIndices(config);
+  const candidatePorts = permittedPorts.filter(
+    (port, idx) => !excludedIndices.includes(idx) && !isPortUsedByScale(port)
+  );
+
+  if (pairedAnalyzerPort && candidatePorts.includes(pairedAnalyzerPort)) {
+    return pairedAnalyzerPort;
+  }
+
+  if (
+    Number.isInteger(config?.portIndex) &&
+    config.portIndex >= 0 &&
+    config.portIndex < permittedPorts.length
+  ) {
+    const indexedPort = permittedPorts[config.portIndex];
+    if (
+      candidatePorts.includes(indexedPort) &&
+      portMatchesAnalyzerConfig(indexedPort, config)
+    ) {
+      return indexedPort;
+    }
+  }
+
+  const matches = config
+    ? candidatePorts.filter((port) => portMatchesAnalyzerConfig(port, config))
+    : [];
+
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) return matches[0];
+  if (
+    matches.length === 0 &&
+    !config?.bluetoothServiceClassId &&
+    config?.vendorId === null &&
+    config?.productId === null &&
+    candidatePorts.length === 1
+  ) {
+    return candidatePorts[0];
+  }
+  if (!config && candidatePorts.length === 1) return candidatePorts[0];
+  return null;
+};
+
 export const pairBluetoothSerialAnalyzer = async (options = {}) => {
   if (!isSerialAnalyzerSupported()) {
     throw new Error(
@@ -83,20 +391,338 @@ export const pairBluetoothSerialAnalyzer = async (options = {}) => {
   }
 
   const port = await requestSerialAnalyzerPort();
+  pairedAnalyzerPort = port;
   const info = typeof port?.getInfo === "function" ? port.getInfo() : {};
+  const serialSettings = normalizeSerialAnalyzerSettings(options);
 
+  let portIndex = null;
+  if (typeof navigator.serial?.getPorts === "function") {
+    try {
+      const permittedPorts = await navigator.serial.getPorts();
+      if (Array.isArray(permittedPorts)) {
+        const idx = permittedPorts.indexOf(port);
+        if (idx >= 0) portIndex = idx;
+      }
+    } catch (_) {
+      // Optional portIndex lookup.
+    }
+  }
+
+  const portComPort = getPortComPort(port);
+  const optionComPort = normalizeComPortValue(
+    options.comPort || options.analyzerName || options.selectedAnalyzer || "",
+  );
   const resolvedName =
-    typeof options.analyzerName === "string" && options.analyzerName.trim()
-      ? options.analyzerName.trim()
-      : typeof options.selectedAnalyzer === "string" &&
-          options.selectedAnalyzer.trim()
-        ? options.selectedAnalyzer.trim()
-        : "HC-05";
+    portComPort ||
+    optionComPort ||
+    (Number.isInteger(portIndex) ? `COM Port ${portIndex + 1}` : "COM Port");
+
+  saveSerialAnalyzerConfig(port, serialSettings, {
+    selectedAnalyzer: resolvedName,
+    portIndex,
+    autoConnect:
+      typeof options.autoConnect === "boolean" ? options.autoConnect : undefined,
+  });
 
   return {
     analyzerName: resolvedName,
+    comPort: resolvedName,
+    portIndex,
     bluetoothServiceClassId: info.bluetoothServiceClassId || null,
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
     productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
   };
+};
+
+export const extractAnalyzerFrames = (bufferInput = "") => {
+  let buffer = String(bufferInput ?? "");
+  const frames = [];
+
+  while (true) {
+    const startIdx = buffer.indexOf("(");
+    if (startIdx === -1) {
+      buffer = "";
+      break;
+    }
+    if (startIdx > 0) {
+      buffer = buffer.slice(startIdx);
+    }
+
+    const endIdx = buffer.indexOf(")", 1);
+    if (endIdx === -1) {
+      if (buffer.length > 128) {
+        const lastOpen = buffer.lastIndexOf("(");
+        buffer = lastOpen >= 0 ? buffer.slice(lastOpen) : "";
+      }
+      break;
+    }
+
+    const candidate = buffer.slice(0, endIdx + 1);
+    const nestedOpen = candidate.lastIndexOf("(");
+    const frame = nestedOpen > 0 ? candidate.slice(nestedOpen) : candidate;
+    buffer = buffer.slice(endIdx + 1);
+
+    if (
+      frame.length === ANALYZER_FRAME_LENGTH &&
+      frame.startsWith("(") &&
+      frame.endsWith(")")
+    ) {
+      frames.push(frame);
+    }
+  }
+
+  return { frames, remainder: buffer };
+};
+
+const parseAnalyzerMetric = (rawSlice) => {
+  const trimmed = String(rawSlice ?? "").trim();
+  if (!trimmed) return null;
+
+  let value;
+  if (/^\d{4}$/.test(trimmed)) {
+    value = Number(trimmed) / 100;
+  } else {
+    value = Number(trimmed);
+  }
+
+  if (!Number.isFinite(value) || value < 0 || value > 99.9) {
+    return null;
+  }
+  return value.toFixed(1);
+};
+
+export const parseAnalyzerFrame = (frame) => {
+  if (
+    typeof frame !== "string" ||
+    frame.length !== ANALYZER_FRAME_LENGTH ||
+    !frame.startsWith("(") ||
+    !frame.endsWith(")")
+  ) {
+    return null;
+  }
+
+  const fat = parseAnalyzerMetric(frame.slice(1, 5));
+  const snf = parseAnalyzerMetric(frame.slice(5, 9));
+  if (fat === null || snf === null) {
+    return null;
+  }
+
+  return { fat, snf, raw: frame };
+};
+
+const startAnalyzerReadLoop = (port, onData, onError) => {
+  const reader = port.readable.getReader();
+  analyzerReader = reader;
+
+  analyzerReadTask = (async () => {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (!chunk) continue;
+        buffer += chunk;
+        const { frames, remainder } = extractAnalyzerFrames(buffer);
+        buffer = remainder;
+        for (const frame of frames) {
+          const parsed = parseAnalyzerFrame(frame);
+          onData?.(frame, parsed);
+          notifyAnalyzerListeners({
+            connected: true,
+            frame,
+            chunk: frame,
+            ...(parsed ? { fat: parsed.fat, snf: parsed.snf } : {}),
+          });
+        }
+      }
+    } catch (error) {
+      if (!disconnectRequested) {
+        onError?.(error);
+        notifyAnalyzerListeners({ connected: false, error });
+      }
+    } finally {
+      reader.releaseLock();
+      if (analyzerReader === reader) analyzerReader = null;
+
+      if (!disconnectRequested && analyzerPort === port) {
+        analyzerPort = null;
+        notifyAnalyzerListeners({ connected: false });
+        await closePortSilently(port);
+      }
+    }
+  })();
+};
+
+export const autoConnectSerialAnalyzer = async (
+  onData,
+  onError,
+  options = {}
+) => {
+  if (
+    !isSerialAnalyzerSupported() ||
+    typeof navigator.serial?.getPorts !== "function"
+  ) {
+    return null;
+  }
+
+  if (options?.autoConnect === false) return null;
+
+  const storedConfig = getStoredSerialAnalyzerConfig();
+  const shouldAutoConnect =
+    typeof options?.autoConnect === "boolean"
+      ? options.autoConnect
+      : Boolean(storedConfig?.autoConnect);
+  if (!shouldAutoConnect) return null;
+
+  if (disconnectPromise) await disconnectPromise;
+  if (analyzerPort) {
+    return {
+      connected: true,
+      alreadyConnected: true,
+    };
+  }
+
+  if (autoConnectPromise) return autoConnectPromise;
+
+  autoConnectPromise = (async () => {
+    const port = await resolvePermittedAnalyzerPort(storedConfig);
+    if (!port) return null;
+
+    const serialSettings = normalizeSerialAnalyzerSettings(
+      options?.serialSettings || options || storedConfig || {}
+    );
+    let resolvedPortIndex = null;
+    try {
+      const permittedPorts = await navigator.serial.getPorts();
+      if (Array.isArray(permittedPorts)) {
+        const idx = permittedPorts.indexOf(port);
+        if (idx >= 0) resolvedPortIndex = idx;
+      }
+    } catch (_) {
+      // Optional portIndex lookup.
+    }
+
+    await openPortWithTimeout(port, serialSettings, options?.timeoutMs);
+
+    analyzerPort = port;
+    pairedAnalyzerPort = port;
+    disconnectRequested = false;
+    saveSerialAnalyzerConfig(port, serialSettings, {
+      selectedAnalyzer:
+        typeof options?.selectedAnalyzer === "string" &&
+        options.selectedAnalyzer.trim()
+          ? options.selectedAnalyzer.trim()
+          : undefined,
+      portIndex: resolvedPortIndex ?? undefined,
+      autoConnect: true,
+    });
+    notifyAnalyzerListeners({ connected: true });
+    startAnalyzerReadLoop(port, onData, onError);
+
+    return {
+      connected: true,
+      alreadyConnected: false,
+      baudRate: serialSettings.baudRate,
+    };
+  })();
+
+  try {
+    return await autoConnectPromise;
+  } finally {
+    autoConnectPromise = null;
+  }
+};
+
+export const connectSerialAnalyzer = async (
+  onData,
+  onError,
+  options = {}
+) => {
+  if (!isSerialAnalyzerSupported()) {
+    throw new Error(
+      "Milk analyzer connection requires Chrome or Edge with Web Serial support."
+    );
+  }
+
+  if (disconnectPromise) await disconnectPromise;
+  if (analyzerPort) {
+    return {
+      connected: true,
+      alreadyConnected: true,
+    };
+  }
+
+  const storedConfig = getStoredSerialAnalyzerConfig();
+  const serialSettings = normalizeSerialAnalyzerSettings(
+    options?.serialSettings || options || storedConfig || {}
+  );
+
+  let port = options?.forcePicker
+    ? null
+    : await resolvePermittedAnalyzerPort(storedConfig);
+
+  if (!port) {
+    port = await requestSerialAnalyzerPort();
+    pairedAnalyzerPort = port;
+  }
+
+  let resolvedPortIndex = null;
+  if (typeof navigator.serial?.getPorts === "function") {
+    try {
+      const permittedPorts = await navigator.serial.getPorts();
+      if (Array.isArray(permittedPorts)) {
+        const idx = permittedPorts.indexOf(port);
+        if (idx >= 0) resolvedPortIndex = idx;
+      }
+    } catch (_) {
+      // Optional portIndex lookup.
+    }
+  }
+
+  await openPortWithTimeout(port, serialSettings, options?.timeoutMs);
+
+  analyzerPort = port;
+  disconnectRequested = false;
+  saveSerialAnalyzerConfig(port, serialSettings, {
+    selectedAnalyzer:
+      typeof options?.selectedAnalyzer === "string" &&
+      options.selectedAnalyzer.trim()
+        ? options.selectedAnalyzer.trim()
+        : undefined,
+    portIndex: resolvedPortIndex ?? undefined,
+  });
+  notifyAnalyzerListeners({ connected: true });
+  startAnalyzerReadLoop(port, onData, onError);
+
+  return {
+    connected: true,
+    alreadyConnected: false,
+    baudRate: serialSettings.baudRate,
+  };
+};
+
+export const disconnectSerialAnalyzer = async () => {
+  if (disconnectPromise) return disconnectPromise;
+  const port = analyzerPort;
+  if (!port) return;
+
+  disconnectRequested = true;
+  disconnectPromise = (async () => {
+    try {
+      if (analyzerReader) await analyzerReader.cancel();
+      if (analyzerReadTask) await analyzerReadTask;
+      await closePortSilently(port);
+    } finally {
+      analyzerReader = null;
+      analyzerReadTask = null;
+      analyzerPort = null;
+      notifyAnalyzerListeners({ connected: false });
+    }
+  })().finally(() => {
+    disconnectPromise = null;
+  });
+
+  return disconnectPromise;
 };
