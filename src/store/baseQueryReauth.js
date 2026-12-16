@@ -7,6 +7,7 @@ import {
   getItemFromLocalStorage,
   setItemToLocalStorage,
 } from "../shared/utils/localStorage";
+import { disconnectAllBluetoothDevices } from "../shared/utils/hardwareCleanup";
 
 let refreshInProgress = false;
 
@@ -23,6 +24,7 @@ const baseQuery = fetchBaseQuery({
 
 const handleLogout = (api) => {
   clearLocalStorage();
+  disconnectAllBluetoothDevices();
   api.dispatch({ type: "userInfoSlice/clearUserInfo" });
 };
 

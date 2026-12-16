@@ -1070,7 +1070,11 @@ export const disconnectBluetoothPrinter = async () => {
   abortAdvertisementWatch();
 
   if (printerDevice?.gatt?.connected) {
-    await printerDevice.gatt.disconnect();
+    try {
+      await printerDevice.gatt.disconnect();
+    } catch (_) {
+      // Ignore disconnect errors while tearing down connection.
+    }
   }
   printerCharacteristic = null;
   await closeSppPrinterConnection();

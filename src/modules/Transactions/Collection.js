@@ -130,6 +130,7 @@ export default function MilkEntryPage() {
   const canAcceptAnalyzerReadingRef = useRef(false);
   const scaleAccuracyMlRef = useRef(100);
   const redirectedPairingKeyRef = useRef("");
+  const notifiedPrinterPairingKeyRef = useRef("");
   const quantityInputRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -441,16 +442,26 @@ export default function MilkEntryPage() {
         .then((compatibility) => {
           if (!isMounted) return;
           if (!compatibility.compatible) {
-            setPrinterMatchStatus(
+            const nextPrinterStatus =
               compatibility.reason === "no_printer_selected"
                 ? "no_printer_selected"
                 : compatibility.reason === "unsupported"
                   ? "unsupported"
-                  : "not_paired",
-            );
+                  : "not_paired";
+            setPrinterMatchStatus(nextPrinterStatus);
+            if (nextPrinterStatus === "not_paired") {
+              const printerAlertKey = `${deviceCode}:${effectivePrinterTarget.id || effectivePrinterTarget.name}`;
+              if (notifiedPrinterPairingKeyRef.current !== printerAlertKey) {
+                notifiedPrinterPairingKeyRef.current = printerAlertKey;
+                errorToast(
+                  `Saved printer "${effectivePrinterTarget.name}" is not paired with Bluetooth. Please pair your Bluetooth printer first.`,
+                );
+              }
+            }
             return;
           }
 
+          notifiedPrinterPairingKeyRef.current = "";
           setPrinterMatchStatus("compatible");
           if (
             !shouldPrinterAutoConnect ||
@@ -501,25 +512,17 @@ export default function MilkEntryPage() {
         ? dbAutoConnect
         : storedConfig?.autoConnect === true;
 
-    const redirectToScaleSettings = (reason) => {
+    const notifyScalePairingNeeded = (reason) => {
       if (!isSerialScaleSupported()) return;
-      const redirectKey = `${deviceCode}:${reason}:${effectiveSelectedScale}`;
-      if (redirectedPairingKeyRef.current === redirectKey) return;
-      redirectedPairingKeyRef.current = redirectKey;
-      errorToast(
+      const message =
         reason === "no_scale_selected"
           ? "No weighing scale saved. Please pair a weighing scale first."
-          : `Saved scale "${effectiveSelectedScale}" is not paired with Bluetooth. Please pair your weighing scale first.`,
-      );
-      navigate("/settings", {
-        state: {
-          activeTab: "weighing-scale",
-          returnTo: "/collection",
-          selectedDeviceId: deviceCode,
-          reason,
-          savedScaleName: effectiveSelectedScale,
-        },
-      });
+          : `Saved scale "${effectiveSelectedScale}" is not paired with Bluetooth. Please pair your weighing scale first.`;
+      setScaleConnectionError(message);
+      const alertKey = `${deviceCode}:${reason}:${effectiveSelectedScale}`;
+      if (redirectedPairingKeyRef.current === alertKey) return;
+      redirectedPairingKeyRef.current = alertKey;
+      errorToast(message);
     };
 
     setScaleConnectionError("");
@@ -532,7 +535,6 @@ export default function MilkEntryPage() {
               ? "no_scale_selected"
               : "incompatible";
           setScaleMatchStatus(nextStatus);
-          setScaleConnectionError("");
           if (isSerialScaleConnected()) {
             disconnectSerialScale()
               .then(() => {
@@ -541,7 +543,7 @@ export default function MilkEntryPage() {
               .catch(() => {});
           }
           if (compatibility.reason !== "unsupported") {
-            redirectToScaleSettings(compatibility.reason);
+            notifyScalePairingNeeded(compatibility.reason);
           }
           return;
         }
@@ -569,7 +571,7 @@ export default function MilkEntryPage() {
               }
             } else {
               setScaleMatchStatus("incompatible");
-              redirectToScaleSettings("not_paired");
+              notifyScalePairingNeeded("not_paired");
             }
           })
           .catch((err) => {
@@ -622,6 +624,11 @@ export default function MilkEntryPage() {
               `${effectiveSelectedAnalyzer || "Milk analyzer"} connected automatically.`,
             );
           }
+        } else if (effectiveSelectedAnalyzer) {
+          const message = `Saved milk analyzer "${effectiveSelectedAnalyzer}" is not paired with Bluetooth. Please pair your milk analyzer first.`;
+          setIsAnalyzerConnected(false);
+          setAnalyzerConnectionError(message);
+          errorToast(message);
         }
       })
       .catch((err) => {

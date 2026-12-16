@@ -715,21 +715,44 @@ export const connectBluetoothScale = async (options = {}) => {
   }
 };
 
-export const disconnectBluetoothScale = async () => {
+export const disconnectBluetoothScale = async ({ immediate = false } = {}) => {
   manualDisconnectRequested = true;
   clearPendingReconnect();
   abortAdvertisementWatch();
 
-  if (scaleNotifyCharacteristic) {
-    try {
-      await scaleNotifyCharacteristic.stopNotifications();
-    } catch (_) {
-      // Ignore stopNotifications failure when already disconnected.
+  if (immediate) {
+    if (scaleNotifyCharacteristic) {
+      try {
+        Promise.resolve(scaleNotifyCharacteristic.stopNotifications()).catch(
+          () => {},
+        );
+      } catch (_) {
+        // Ignore synchronous stopNotifications failure on close.
+      }
     }
-  }
+    if (scaleDevice?.gatt?.connected) {
+      try {
+        await scaleDevice.gatt.disconnect();
+      } catch (_) {
+        // Ignore disconnect errors while closing app.
+      }
+    }
+  } else {
+    if (scaleNotifyCharacteristic) {
+      try {
+        await scaleNotifyCharacteristic.stopNotifications();
+      } catch (_) {
+        // Ignore stopNotifications failure when already disconnected.
+      }
+    }
 
-  if (scaleDevice?.gatt?.connected) {
-    await scaleDevice.gatt.disconnect();
+    if (scaleDevice?.gatt?.connected) {
+      try {
+        await scaleDevice.gatt.disconnect();
+      } catch (_) {
+        // Ignore disconnect errors while tearing down connection.
+      }
+    }
   }
 
   scaleNotifyCharacteristic = null;

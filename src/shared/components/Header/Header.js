@@ -9,6 +9,7 @@ import { clearUserInfo } from '../../../modules/authentication/store/userInfoSli
 import { AppConstants, clearLocalStorage, getItemFromLocalStorage } from '../../utils/localStorage';
 import { useNavigate } from 'react-router-dom';
 import { useLogoutMutation } from '../../../modules/authentication/store/authenticateEndPoints';
+import { disconnectAllBluetoothDevices } from '../../utils/hardwareCleanup';
 
 
 
@@ -31,6 +32,7 @@ const Header = () => {
 
         }
         clearLocalStorage();
+        await disconnectAllBluetoothDevices();
         dispatch(clearUserInfo());
         navigate('/login');
     };

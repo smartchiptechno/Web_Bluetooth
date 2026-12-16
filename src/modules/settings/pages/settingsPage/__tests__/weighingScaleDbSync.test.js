@@ -704,20 +704,15 @@ describe("Weighing scale settings DB persistence", () => {
     expect(
       screen.getByRole("button", { name: /Select from List/i })
     ).toBeInTheDocument();
-    expect(mockNavigate).toHaveBeenCalledWith("/settings", {
-      state: {
-        activeTab: "weighing-scale",
-        returnTo: "/collection",
-        selectedDeviceId: "0010001",
-        reason: "incompatible_name",
-        savedScaleName: "HC-06",
-      },
-    });
+    expect(mockErrorToast).toHaveBeenCalledWith(
+      'Saved scale "HC-06" is not paired with Bluetooth. Please pair your weighing scale first.'
+    );
+    expect(mockNavigate).not.toHaveBeenCalled();
 
     delete navigator.serial;
   });
 
-  test("CollectionPage redirects to Settings Weighing Scale tab when no scale is saved, and SettingsPage returns to Collection after pairing and saving", async () => {
+  test("CollectionPage shows pairing message instead of auto-redirecting when no scale is saved, and SettingsPage returns to Collection after pairing and saving", async () => {
     const btSerialPort = {
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
@@ -733,19 +728,11 @@ describe("Weighing scale settings DB persistence", () => {
     const { unmount } = render(<CollectionPage />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("/settings", {
-        state: {
-          activeTab: "weighing-scale",
-          returnTo: "/collection",
-          selectedDeviceId: "0010001",
-          reason: "no_scale_selected",
-          savedScaleName: "",
-        },
-      })
+      expect(mockErrorToast).toHaveBeenCalledWith(
+        "No weighing scale saved. Please pair a weighing scale first."
+      )
     );
-    expect(mockErrorToast).toHaveBeenCalledWith(
-      "No weighing scale saved. Please pair a weighing scale first."
-    );
+    expect(mockNavigate).not.toHaveBeenCalled();
 
     unmount();
     mockNavigate.mockClear();
