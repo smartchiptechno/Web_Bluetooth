@@ -183,9 +183,9 @@ describe("milk analyzer Bluetooth serial reader", () => {
     expect(hangingPort.close).toHaveBeenCalledTimes(1);
   });
 
-  test("saves COM port number instead of Bluetooth device name when available", async () => {
+  test("saves Bluetooth device name when available and falls back cleanly", async () => {
     const namedPort = {
-      name: "Standard Serial over Bluetooth link (COM6)",
+      name: "LactoScan-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -193,7 +193,6 @@ describe("milk analyzer Bluetooth serial reader", () => {
       })),
     };
     const unnamedPort = {
-      name: "LactoScan-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -210,16 +209,14 @@ describe("milk analyzer Bluetooth serial reader", () => {
     };
 
     const firstPaired = await pairBluetoothSerialAnalyzer();
-    expect(firstPaired.analyzerName).toBe("COM6");
-    expect(firstPaired.comPort).toBe("COM6");
+    expect(firstPaired.analyzerName).toBe("LactoScan-BT");
+    expect(firstPaired.deviceName).toBe("LactoScan-BT");
     expect(getItemFromLocalStorage(AppConstants.serialAnalyzer)).toMatchObject({
-      selectedAnalyzer: "COM6",
+      selectedAnalyzer: "LactoScan-BT",
     });
 
     const secondPaired = await pairBluetoothSerialAnalyzer();
-    expect(secondPaired.analyzerName).toBe("COM Port");
-    expect(secondPaired.analyzerName).not.toBe("LactoScan-BT");
-    expect(secondPaired.analyzerName).not.toBe("HC-05");
+    expect(secondPaired.analyzerName).toBe("Bluetooth Analyzer");
   });
 
   test("autoConnectSerialAnalyzer retries transient NetworkError after reload and connects cleanly", async () => {
@@ -279,10 +276,10 @@ describe("milk analyzer Bluetooth serial reader", () => {
     await reloadedModule.disconnectSerialAnalyzer();
   });
 
-  test("autoConnectSerialAnalyzer selects matching COM port when multiple SPP ports exist after reload", async () => {
+  test("autoConnectSerialAnalyzer selects matching Bluetooth device name when multiple SPP ports exist after reload", async () => {
     let finishRead;
     const unrelatedSppPort = {
-      name: "Standard Serial over Bluetooth link (COM9)",
+      name: "Other-BT-Device",
       open: jest.fn().mockRejectedValue(new Error("Port offline")),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -290,7 +287,7 @@ describe("milk analyzer Bluetooth serial reader", () => {
       })),
     };
     const analyzerPort = {
-      name: "Standard Serial over Bluetooth link (COM6)",
+      name: "LactoScan-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -331,7 +328,7 @@ describe("milk analyzer Bluetooth serial reader", () => {
     const result = await reloadedModule.autoConnectSerialAnalyzer(
       undefined,
       undefined,
-      { autoConnect: true, selectedAnalyzer: "COM6" }
+      { autoConnect: true, selectedAnalyzer: "LactoScan-BT" }
     );
 
     expect(result).toMatchObject({ connected: true, alreadyConnected: false });

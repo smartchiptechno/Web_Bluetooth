@@ -94,9 +94,37 @@ img {
     color: #2b50a1 !important;
 }
 
+.mobileLogoutBtn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    margin-right: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #fff;
+    font-size: 1.15rem;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+
+    &:hover,
+    &:focus-visible {
+        background: rgba(255, 255, 255, 0.16);
+        outline: none;
+    }
+}
+
 @media (max-width: 575.98px) {
-    .profileName {
-        display: none;
+    .profileName,
+    .desktopProfileDropdown {
+        display: none !important;
+    }
+
+    .mobileLogoutBtn {
+        display: inline-flex;
     }
 
     .appbrand {

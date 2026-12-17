@@ -439,9 +439,9 @@ describe("weighing scale auto-connect", () => {
     expect(isSerialScaleConnected()).toBe(false);
   });
 
-  test("saves COM port number instead of Bluetooth device name when available", async () => {
+  test("saves Bluetooth device name instead of COM port when available and falls back cleanly", async () => {
     const namedPort = {
-      name: "Standard Serial over Bluetooth link (COM5)",
+      name: "WeighMate-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -449,7 +449,6 @@ describe("weighing scale auto-connect", () => {
       })),
     };
     const unnamedPort = {
-      name: "WeighMate-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -465,14 +464,12 @@ describe("weighing scale auto-connect", () => {
     };
 
     const firstPaired = await pairBluetoothSerialScale({ autoConnect: true });
-    expect(firstPaired.scaleName).toBe("COM5");
-    expect(firstPaired.comPort).toBe("COM5");
-    expect(getStoredSerialScaleConfig().scaleName).toBe("COM5");
+    expect(firstPaired.scaleName).toBe("WeighMate-BT");
+    expect(firstPaired.deviceName).toBe("WeighMate-BT");
+    expect(getStoredSerialScaleConfig().scaleName).toBe("WeighMate-BT");
 
     const secondPaired = await pairBluetoothSerialScale({ autoConnect: true });
-    expect(secondPaired.scaleName).toBe("COM Port 2");
-    expect(secondPaired.scaleName).not.toBe("WeighMate-BT");
-    expect(secondPaired.scaleName).not.toBe("HC-05");
+    expect(secondPaired.scaleName).toBe("Bluetooth Scale");
   });
 
   test("excludes analyzer Bluetooth SPP port and connects scale port cleanly when both are paired", async () => {

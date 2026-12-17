@@ -6,6 +6,8 @@ import {
 
 const ESC = "\x1B";
 const GS = "\x1D";
+export const PRINTER_NOT_CONNECTED_MESSAGE =
+  "Bluetooth printer not connected. Device is not responding.";
 const PRINTER_SERVICES = [
   0xffe0,
   0xfff0,

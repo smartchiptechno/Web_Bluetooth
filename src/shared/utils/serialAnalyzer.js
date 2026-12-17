@@ -5,10 +5,10 @@ import {
 } from "./localStorage";
 import {
   BLUETOOTH_SPP_UUID,
-  getPortComPort,
+  getPortDeviceName,
   isPortUsedByScale,
   isSerialScaleConnected,
-  normalizeComPortValue,
+  normalizeSerialDeviceName,
 } from "./serialScale";
 
 const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
@@ -21,8 +21,8 @@ const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
 const VALID_STOP_BITS = [1, 1.5, 2];
 export const ANALYZER_FRAME_LENGTH = 31;
 const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
-const ANALYZER_NOT_CONNECTED_MESSAGE =
-  "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+export const ANALYZER_NOT_CONNECTED_MESSAGE =
+  "Milk analyzer not connected. Device is not responding.";
 
 let analyzerPort = null;
 let analyzerReader = null;
@@ -118,8 +118,8 @@ export const toDbAnalyzerSettings = (settings = {}, extra = {}) => {
   const normalized = normalizeAnalyzerSettings(settings);
   const selectedAnalyzer =
     typeof extra.selectedAnalyzer === "string"
-      ? normalizeComPortValue(extra.selectedAnalyzer)
-      : normalizeComPortValue(normalized.selectedAnalyzer);
+      ? normalizeSerialDeviceName(extra.selectedAnalyzer)
+      : normalizeSerialDeviceName(normalized.selectedAnalyzer);
   const autoConnect =
     typeof extra.autoConnect === "boolean"
       ? extra.autoConnect
@@ -160,15 +160,15 @@ const saveSerialAnalyzerConfig = (port, settings, overrides = {}) => {
     info.bluetoothServiceClassId.trim()
       ? info.bluetoothServiceClassId.trim()
       : null;
-  const portComPort = getPortComPort(port);
-  const overrideAnalyzer = normalizeComPortValue(overrides.selectedAnalyzer);
+  const portDeviceName = getPortDeviceName(port);
+  const overrideAnalyzer = normalizeSerialDeviceName(overrides.selectedAnalyzer);
 
   setItemToLocalStorage(AppConstants.serialAnalyzer, {
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
     productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
     bluetoothServiceClassId,
     selectedAnalyzer:
-      portComPort || overrideAnalyzer || currentConfig?.selectedAnalyzer || "",
+      overrideAnalyzer || portDeviceName || currentConfig?.selectedAnalyzer || "",
     portIndex: Number.isInteger(overrides.portIndex)
       ? overrides.portIndex
       : currentConfig && Number.isInteger(currentConfig.portIndex)
@@ -399,10 +399,14 @@ const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "")
     pushUnique(pairedAnalyzerPort);
   }
 
-  const normalizedSelected = normalizeComPortValue(selectedAnalyzer);
-  if (/^COM\d+$/i.test(normalizedSelected)) {
+  const normalizedSelected = normalizeSerialDeviceName(selectedAnalyzer);
+  if (normalizedSelected) {
     candidatePorts
-      .filter((port) => getPortComPort(port) === normalizedSelected)
+      .filter(
+        (port) =>
+          getPortDeviceName(port).toLowerCase() ===
+          normalizedSelected.toLowerCase(),
+      )
       .forEach(pushUnique);
   }
 
@@ -474,14 +478,12 @@ export const pairBluetoothSerialAnalyzer = async (options = {}) => {
     }
   }
 
-  const portComPort = getPortComPort(port);
-  const optionComPort = normalizeComPortValue(
-    options.comPort || options.analyzerName || options.selectedAnalyzer || "",
+  const portDeviceName = getPortDeviceName(port);
+  const optionDeviceName = normalizeSerialDeviceName(
+    options.analyzerName || options.selectedAnalyzer || options.deviceName || "",
   );
   const resolvedName =
-    portComPort ||
-    optionComPort ||
-    (Number.isInteger(portIndex) ? `COM Port ${portIndex + 1}` : "COM Port");
+    portDeviceName || optionDeviceName || "Bluetooth Analyzer";
 
   saveSerialAnalyzerConfig(port, serialSettings, {
     selectedAnalyzer: resolvedName,
@@ -492,7 +494,7 @@ export const pairBluetoothSerialAnalyzer = async (options = {}) => {
 
   return {
     analyzerName: resolvedName,
-    comPort: resolvedName,
+    deviceName: resolvedName,
     portIndex,
     bluetoothServiceClassId: info.bluetoothServiceClassId || null,
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,

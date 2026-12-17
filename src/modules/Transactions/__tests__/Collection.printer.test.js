@@ -116,6 +116,8 @@ jest.mock("../recordApiSlice", () => ({
 }));
 
 jest.mock("../../../shared/utils/bluetoothPrinter", () => ({
+  PRINTER_NOT_CONNECTED_MESSAGE:
+    "Bluetooth printer not connected. Device is not responding.",
   autoConnectBluetoothPrinter: (...args) =>
     mockAutoConnectBluetoothPrinter(...args),
   connectBluetoothPrinter: (...args) => mockConnectBluetoothPrinter(...args),

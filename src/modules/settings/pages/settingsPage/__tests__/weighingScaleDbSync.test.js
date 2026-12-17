@@ -223,7 +223,7 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.change(screen.getByLabelText(/Accuracy/i), {
       target: { value: "10" },
     });
-    fireEvent.click(screen.getByLabelText(/^On$/i));
+    fireEvent.click(screen.getByLabelText(/Auto Tare/i));
 
     fireEvent.click(screen.getByRole("button", { name: /Save Settings/i }));
 
@@ -309,9 +309,9 @@ describe("Weighing scale settings DB persistence", () => {
     );
   });
 
-  test("SettingsPage pairs Bluetooth weighing scale using COM port, toggles autoConnect, and saves to DB", async () => {
+  test("SettingsPage pairs Bluetooth weighing scale using Bluetooth device name, toggles autoConnect, and saves to DB", async () => {
     const btSerialPort = {
-      name: "Standard Serial over Bluetooth link (COM5)",
+      name: "WeighMate-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -328,7 +328,7 @@ describe("Weighing scale settings DB persistence", () => {
         ...mockDeviceData,
         weighingScaleSettings: {
           ...mockDeviceData.weighingScaleSettings,
-          selectedScale: "COM5",
+          selectedScale: "WeighMate-BT",
           autoConnect: true,
         },
       },
@@ -349,7 +349,7 @@ describe("Weighing scale settings DB persistence", () => {
 
     await waitFor(() =>
       expect(screen.getByLabelText(/Weighing Scale Selection/i).value).toBe(
-        "COM5"
+        "WeighMate-BT"
       )
     );
 
@@ -365,7 +365,7 @@ describe("Weighing scale settings DB persistence", () => {
       expect.objectContaining({
         id: "0010001",
         weighingScaleSettings: expect.objectContaining({
-          selectedScale: "COM5",
+          selectedScale: "WeighMate-BT",
           autoConnect: true,
         }),
       })
@@ -374,7 +374,7 @@ describe("Weighing scale settings DB persistence", () => {
     delete navigator.serial;
   });
 
-  test("CollectionPage displays all configured weighing scale settings from DB", async () => {
+  test("CollectionPage hides weighing scale settings summary bar while preserving DB scale sync", async () => {
     mockDeviceData = {
       ...mockDeviceData,
       weighingScaleSettings: {
@@ -393,22 +393,17 @@ describe("Weighing scale settings DB persistence", () => {
     render(<CollectionPage />);
 
     expect(
-      await screen.findByText(/Weighing Scale Settings:/i)
+      await screen.findByText(/Hardware Connections/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/^Scale:/i)).toHaveTextContent("Scale: HC-05");
-    expect(screen.getByText(/^Baud:/i)).toHaveTextContent("Baud: 9600");
-    expect(screen.getByText(/^Data:/i)).toHaveTextContent("Data: 7");
-    expect(screen.getByText(/^Parity:/i)).toHaveTextContent("Parity: even");
-    expect(screen.getByText(/^Stop:/i)).toHaveTextContent("Stop: 2");
-    expect(screen.getByText(/^Accuracy:/i)).toHaveTextContent("Accuracy: 10 mL");
-    expect(screen.getByText(/^Tare:/i)).toHaveTextContent("Tare: Z");
-    expect(screen.getByText(/^Auto Tare:/i)).toHaveTextContent("Auto Tare: Off");
-    expect(screen.getByText(/^Auto Connect:/i)).toHaveTextContent(
-      "Auto Connect: On"
-    );
+    expect(
+      screen.queryByText(/Weighing Scale Settings:/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Baud:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Auto Tare:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Auto Connect:/i)).not.toBeInTheDocument();
   });
 
-  test("CollectionPage removes tare input and baud select and shows DB values without defaults", async () => {
+  test("CollectionPage removes tare input, baud select, and weighing scale settings summary section", async () => {
     mockDeviceData = {
       ...mockDeviceData,
       weighingScaleSettings: undefined,
@@ -418,36 +413,24 @@ describe("Weighing scale settings DB persistence", () => {
       getPorts: jest.fn().mockResolvedValue([]),
     };
 
-    const { rerender } = render(<CollectionPage />);
+    render(<CollectionPage />);
 
     expect(
-      await screen.findByText(/No weighing scale settings saved in DB for this device\./i)
+      await screen.findByText(/Hardware Connections/i)
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Weighing Scale Settings:/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No weighing scale settings saved in DB for this device\./i)
+    ).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Weighing scale baud rate/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Single-letter tare command/i)).not.toBeInTheDocument();
-
-    mockDeviceData = {
-      ...mockDeviceData,
-      weighingScaleSettings: {},
-    };
-    rerender(<CollectionPage />);
-
-    expect(screen.getByText(/^Scale:/i)).toHaveTextContent("Scale: —");
-    expect(screen.getByText(/^Baud:/i)).toHaveTextContent("Baud: —");
-    expect(screen.getByText(/^Data:/i)).toHaveTextContent("Data: —");
-    expect(screen.getByText(/^Parity:/i)).toHaveTextContent("Parity: —");
-    expect(screen.getByText(/^Stop:/i)).toHaveTextContent("Stop: —");
-    expect(screen.getByText(/^Accuracy:/i)).toHaveTextContent("Accuracy: —");
-    expect(screen.getByText(/^Tare:/i)).toHaveTextContent("Tare: —");
-    expect(screen.getByText(/^Auto Tare:/i)).toHaveTextContent("Auto Tare: —");
-    expect(screen.getByText(/^Auto Connect:/i)).toHaveTextContent(
-      "Auto Connect: —"
-    );
 
     delete navigator.serial;
   });
 
-  test("CollectionPage displays baudRate and accuracy from getDeviceById when dairy list omits weighingScaleSettings", async () => {
+  test("CollectionPage loads DB weighingScaleSettings from getDeviceById when dairy list omits them", async () => {
     mockUserType = "dairy";
     mockDairyDevices = [
       {
@@ -493,11 +476,12 @@ describe("Weighing scale settings DB persistence", () => {
       .find((el) => el.querySelector('option[value="0010001"]'));
     fireEvent.change(deviceSelect, { target: { value: "0010001" } });
 
-    expect(await screen.findByText(/^Baud:/i)).toHaveTextContent("Baud: 19200");
-    expect(screen.getByText(/^Accuracy:/i)).toHaveTextContent("Accuracy: 10 mL");
     expect(
       await screen.findByText(/Auto-connect is off\. Please connect HC-05\./i)
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Weighing Scale Settings:/i)
+    ).not.toBeInTheDocument();
 
     delete navigator.serial;
   });
@@ -644,7 +628,7 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.click(disconnectBtn);
 
     const connectBtns = await screen.findAllByRole("button", {
-      name: /^Connect Weighing Scale \(HC-05\)$/i,
+      name: /^Connect Weighing Scale$/i,
     });
     expect(connectBtns).toHaveLength(1);
     fireEvent.click(connectBtns[0]);
@@ -697,12 +681,15 @@ describe("Weighing scale settings DB persistence", () => {
 
     expect(
       await screen.findByText(
-        /Saved scale "HC-06" is not paired or not compatible with available Bluetooth devices\. Please select from the list to pair\./i
+        /Saved scale "HC-06" is not paired with Bluetooth\. Please pair your weighing scale first\./i
       )
     ).toBeInTheDocument();
     expect(btSerialPort.open).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: /Select from List/i })
+      screen.getByRole("button", { name: /Retry Scale/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Connect Weighing Scale$/i })
     ).toBeInTheDocument();
     expect(mockErrorToast).toHaveBeenCalledWith(
       'Saved scale "HC-06" is not paired with Bluetooth. Please pair your weighing scale first.'
@@ -749,7 +736,7 @@ describe("Weighing scale settings DB persistence", () => {
         ...mockDeviceData,
         weighingScaleSettings: {
           ...mockDeviceData.weighingScaleSettings,
-          selectedScale: "COM Port",
+          selectedScale: "Bluetooth Scale",
           autoConnect: true,
         },
       },
@@ -766,7 +753,7 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pair Bluetooth/i }));
     await waitFor(() =>
       expect(screen.getByLabelText(/Weighing Scale Selection/i).value).toBe(
-        "COM Port"
+        "Bluetooth Scale"
       )
     );
 
@@ -1187,11 +1174,11 @@ describe("Weighing scale settings DB persistence", () => {
       expect.stringMatching(/Weighing scale not connected/i)
     );
     expect(
-      screen.getByRole("button", { name: /Retry Connect/i })
+      screen.getByRole("button", { name: /Retry Scale/i })
     ).toBeInTheDocument();
 
     mockErrorToast.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: /Retry Connect/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Retry Scale/i }));
 
     await waitFor(() =>
       expect(mockErrorToast).toHaveBeenCalledWith(
@@ -1423,9 +1410,9 @@ describe("Weighing scale settings DB persistence", () => {
     delete navigator.serial;
   });
 
-  test("SettingsPage pairs analyzer Bluetooth COM port and saves it with analyzer settings to DB", async () => {
+  test("SettingsPage pairs analyzer Bluetooth device name and saves it with analyzer settings to DB", async () => {
     const analyzerPort = {
-      name: "Standard Serial over Bluetooth link (COM6)",
+      name: "LactoScan-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1445,7 +1432,7 @@ describe("Weighing scale settings DB persistence", () => {
           dataBits: 8,
           parityBit: "none",
           stopBit: 1,
-          selectedAnalyzer: "COM6",
+          selectedAnalyzer: "LactoScan-BT",
           autoConnect: true,
         },
       },
@@ -1461,7 +1448,7 @@ describe("Weighing scale settings DB persistence", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pair Analyzer/i }));
 
     await waitFor(() =>
-      expect(analyzerInput.value).toBe("COM6")
+      expect(analyzerInput.value).toBe("LactoScan-BT")
     );
 
     fireEvent.click(
@@ -1481,7 +1468,7 @@ describe("Weighing scale settings DB persistence", () => {
           dataBits: 8,
           parityBit: "none",
           stopBit: 1,
-          selectedAnalyzer: "COM6",
+          selectedAnalyzer: "LactoScan-BT",
           autoConnect: true,
         }),
       })
@@ -1493,7 +1480,7 @@ describe("Weighing scale settings DB persistence", () => {
   test("CollectionPage auto-connects paired Bluetooth analyzer on load when autoConnect is enabled", async () => {
     let finishRead;
     const analyzerPort = {
-      comPort: "COM6",
+      name: "LactoScan-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1531,7 +1518,7 @@ describe("Weighing scale settings DB persistence", () => {
         dataBits: 8,
         parityBit: "none",
         stopBit: 1,
-        selectedAnalyzer: "COM6",
+        selectedAnalyzer: "LactoScan-BT",
         autoConnect: true,
       },
     };
@@ -1539,12 +1526,12 @@ describe("Weighing scale settings DB persistence", () => {
     const { unmount } = render(<CollectionPage />);
 
     await screen.findByRole("button", {
-      name: /Disconnect Analyzer \(COM6\)/i,
+      name: /Disconnect Analyzer \(LactoScan-BT\)/i,
     });
     expect(navigator.serial.requestPort).toHaveBeenCalledTimes(1);
     expect(analyzerPort.open).toHaveBeenCalledTimes(1);
     expect(mockSuccessToast).toHaveBeenCalledWith(
-      "COM6 connected automatically."
+      "LactoScan-BT connected automatically."
     );
 
     unmount();
@@ -1556,7 +1543,7 @@ describe("Weighing scale settings DB persistence", () => {
     let finishScaleRead;
     let finishAnalyzerRead;
     const scalePortCandidate = {
-      comPort: "COM5",
+      name: "Scale-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1576,7 +1563,7 @@ describe("Weighing scale settings DB persistence", () => {
       },
     };
     const analyzerPortCandidate = {
-      comPort: "COM6",
+      name: "Analyzer-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1628,7 +1615,7 @@ describe("Weighing scale settings DB persistence", () => {
         tareCommand: "T",
         autoTare: true,
         accuracy: 100,
-        selectedScale: "COM5",
+        selectedScale: "Scale-BT",
         autoConnect: true,
       },
       analyzerSettings: {
@@ -1636,7 +1623,7 @@ describe("Weighing scale settings DB persistence", () => {
         dataBits: 8,
         parityBit: "none",
         stopBit: 1,
-        selectedAnalyzer: "COM6",
+        selectedAnalyzer: "Analyzer-BT",
         autoConnect: true,
       },
     };
@@ -1646,14 +1633,14 @@ describe("Weighing scale settings DB persistence", () => {
     await screen.findByRole(
       "button",
       {
-        name: /Disconnect Scale \(COM5\)/i,
+        name: /Disconnect Scale \(Scale-BT\)/i,
       },
       { timeout: 3000 }
     );
     await screen.findByRole(
       "button",
       {
-        name: /Disconnect Analyzer \(COM6\)/i,
+        name: /Disconnect Analyzer \(Analyzer-BT\)/i,
       },
       { timeout: 3000 }
     );
@@ -1661,10 +1648,10 @@ describe("Weighing scale settings DB persistence", () => {
     expect(scalePortCandidate.open).toHaveBeenCalledTimes(1);
     expect(analyzerPortCandidate.open).toHaveBeenCalledTimes(1);
     expect(mockSuccessToast).toHaveBeenCalledWith(
-      "COM5 connected automatically."
+      "Scale-BT connected automatically."
     );
     expect(mockSuccessToast).toHaveBeenCalledWith(
-      "COM6 connected automatically."
+      "Analyzer-BT connected automatically."
     );
     expect(mockErrorToast).not.toHaveBeenCalled();
 
@@ -1678,7 +1665,7 @@ describe("Weighing scale settings DB persistence", () => {
     let finishScaleRead;
     let finishAnalyzerRead;
     const scalePortCandidate = {
-      comPort: "COM5",
+      name: "Scale-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1698,7 +1685,7 @@ describe("Weighing scale settings DB persistence", () => {
       },
     };
     const analyzerPortCandidate = {
-      comPort: "COM6",
+      name: "Analyzer-BT",
       open: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
       getInfo: jest.fn(() => ({
@@ -1780,7 +1767,7 @@ describe("Weighing scale settings DB persistence", () => {
         tareCommand: "T",
         autoTare: true,
         accuracy: 100,
-        selectedScale: "COM5",
+        selectedScale: "Scale-BT",
         autoConnect: true,
       },
       analyzerSettings: {
@@ -1788,7 +1775,7 @@ describe("Weighing scale settings DB persistence", () => {
         dataBits: 8,
         parityBit: "none",
         stopBit: 1,
-        selectedAnalyzer: "COM6",
+        selectedAnalyzer: "Analyzer-BT",
         autoConnect: true,
       },
       bluetoothPrinterSettings: {
@@ -1808,12 +1795,12 @@ describe("Weighing scale settings DB persistence", () => {
     );
     await screen.findByRole(
       "button",
-      { name: /Disconnect Scale \(COM5\)/i },
+      { name: /Disconnect Scale \(Scale-BT\)/i },
       { timeout: 3000 }
     );
     await screen.findByRole(
       "button",
-      { name: /Disconnect Analyzer \(COM6\)/i },
+      { name: /Disconnect Analyzer \(Analyzer-BT\)/i },
       { timeout: 3000 }
     );
 
@@ -1824,10 +1811,10 @@ describe("Weighing scale settings DB persistence", () => {
       "MPT-II connected automatically."
     );
     expect(mockSuccessToast).toHaveBeenCalledWith(
-      "COM5 connected automatically."
+      "Scale-BT connected automatically."
     );
     expect(mockSuccessToast).toHaveBeenCalledWith(
-      "COM6 connected automatically."
+      "Analyzer-BT connected automatically."
     );
     expect(mockErrorToast).not.toHaveBeenCalled();
 
@@ -1849,7 +1836,7 @@ describe("Weighing scale settings DB persistence", () => {
     const callTimeline = [];
 
     const scalePortCandidate = {
-      comPort: "COM5",
+      name: "Scale-BT",
       open: jest.fn(
         () =>
           new Promise((resolve) => {
@@ -1875,7 +1862,7 @@ describe("Weighing scale settings DB persistence", () => {
       },
     };
     const analyzerPortCandidate = {
-      comPort: "COM6",
+      name: "Analyzer-BT",
       open: jest.fn(
         () =>
           new Promise((resolve) => {
@@ -1967,7 +1954,7 @@ describe("Weighing scale settings DB persistence", () => {
         tareCommand: "T",
         autoTare: true,
         accuracy: 100,
-        selectedScale: "COM5",
+        selectedScale: "Scale-BT",
         autoConnect: true,
       },
       analyzerSettings: {
@@ -1975,7 +1962,7 @@ describe("Weighing scale settings DB persistence", () => {
         dataBits: 8,
         parityBit: "none",
         stopBit: 1,
-        selectedAnalyzer: "COM6",
+        selectedAnalyzer: "Analyzer-BT",
         autoConnect: true,
       },
       bluetoothPrinterSettings: {
@@ -2012,12 +1999,12 @@ describe("Weighing scale settings DB persistence", () => {
     );
     await screen.findByRole(
       "button",
-      { name: /Disconnect Scale \(COM5\)/i },
+      { name: /Disconnect Scale \(Scale-BT\)/i },
       { timeout: 3000 }
     );
     await screen.findByRole(
       "button",
-      { name: /Disconnect Analyzer \(COM6\)/i },
+      { name: /Disconnect Analyzer \(Analyzer-BT\)/i },
       { timeout: 3000 }
     );
 

@@ -45,6 +45,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { errorToast, successToast } from "../../shared/utils/appToaster";
 import { initial } from "lodash";
 import {
+  PRINTER_NOT_CONNECTED_MESSAGE,
   autoConnectBluetoothPrinter,
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
@@ -57,6 +58,7 @@ import {
   subscribeBluetoothPrinter,
 } from "../../shared/utils/bluetoothPrinter";
 import {
+  SCALE_NOT_CONNECTED_MESSAGE,
   autoConnectSerialScale,
   connectSerialScale,
   disconnectSerialScale,
@@ -75,6 +77,7 @@ import {
   toDbWeighingScaleSettings,
 } from "../../shared/utils/serialScale";
 import {
+  ANALYZER_NOT_CONNECTED_MESSAGE,
   autoConnectSerialAnalyzer,
   connectSerialAnalyzer,
   disconnectSerialAnalyzer,
@@ -549,9 +552,7 @@ export default function MilkEntryPage() {
           }
         } catch (err) {
           if (!isMounted) return true;
-          const message =
-            err?.message ||
-            "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+          const message = err?.message || SCALE_NOT_CONNECTED_MESSAGE;
           setIsScaleConnected(false);
           setScaleConnectionError(message);
           errorToast(message);
@@ -598,9 +599,7 @@ export default function MilkEntryPage() {
         }
       } catch (err) {
         if (!isMounted) return true;
-        const message =
-          err?.message ||
-          "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+        const message = err?.message || ANALYZER_NOT_CONNECTED_MESSAGE;
         setIsAnalyzerConnected(false);
         setAnalyzerConnectionError(message);
         errorToast(message);
@@ -646,7 +645,7 @@ export default function MilkEntryPage() {
             shouldPrinterAutoConnect
           ) {
             setPrinterConnectionError(
-              `Saved printer "${effectivePrinterTarget.name}" cannot auto-connect after reload unless Chrome Experimental Web Platform features (chrome://flags/#enable-experimental-web-platform-features) are enabled. Click Connect Printer (${effectivePrinterTarget.name}) to connect.`,
+              "Bluetooth printer could not auto-connect after reload. Click Connect Printer to connect.",
             );
           }
           return;
@@ -687,15 +686,13 @@ export default function MilkEntryPage() {
               );
             }
           } else {
-            const msg = `Bluetooth printer "${effectivePrinterTarget.name}" is not available or gave no response.`;
+            const msg = PRINTER_NOT_CONNECTED_MESSAGE;
             setPrinterConnectionError(msg);
             errorToast(msg);
           }
         } catch (err) {
           if (!isMounted) return;
-          const msg =
-            err?.message ||
-            `Bluetooth printer "${effectivePrinterTarget.name}" is not available or gave no response.`;
+          const msg = err?.message || PRINTER_NOT_CONNECTED_MESSAGE;
           setPrinterConnectionError(msg);
           errorToast(msg);
         } finally {
@@ -1367,9 +1364,7 @@ export default function MilkEntryPage() {
       errorToast("No weighing scale selected.");
       return;
     }
-    const message =
-      err?.message ||
-      "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+    const message = err?.message || SCALE_NOT_CONNECTED_MESSAGE;
     setScaleConnectionError(message);
     errorToast(message);
   };
@@ -1480,9 +1475,7 @@ export default function MilkEntryPage() {
       if (isPickerCancel) {
         errorToast("No milk analyzer selected.");
       } else {
-        const message =
-          err?.message ||
-          "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
+        const message = err?.message || ANALYZER_NOT_CONNECTED_MESSAGE;
         setAnalyzerConnectionError(message);
         errorToast(message);
       }
@@ -1556,7 +1549,7 @@ export default function MilkEntryPage() {
       setPrinterConnectionError("");
       successToast(`Printer connected: ${name}`);
     } catch (err) {
-      const msg = err.message || "Could not connect to Bluetooth printer";
+      const msg = err?.message || PRINTER_NOT_CONNECTED_MESSAGE;
       setPrinterConnectionError(msg);
       errorToast(msg);
     } finally {
@@ -1926,10 +1919,7 @@ export default function MilkEntryPage() {
                             ? ` (${dbSelectedAnalyzer || getStoredSerialAnalyzerConfig()?.selectedAnalyzer})`
                             : ""
                         }`
-                      : dbSelectedAnalyzer ||
-                          getStoredSerialAnalyzerConfig()?.selectedAnalyzer
-                        ? `Connect Analyzer (${dbSelectedAnalyzer || getStoredSerialAnalyzerConfig()?.selectedAnalyzer})`
-                        : "Connect Analyzer"}
+                      : "Connect Analyzer"}
                 </Button>
               )}
               {isSerialScaleSupported() ? (
@@ -1958,10 +1948,7 @@ export default function MilkEntryPage() {
                             ? ` (${dbSelectedScale || getStoredSerialScaleConfig()?.scaleName})`
                             : ""
                         }`
-                      : dbSelectedScale ||
-                          getStoredSerialScaleConfig()?.scaleName
-                        ? `Connect Weighing Scale (${dbSelectedScale || getStoredSerialScaleConfig()?.scaleName})`
-                        : "Connect Weighing Scale"}
+                      : "Connect Weighing Scale"}
                 </Button>
               ) : (
                 <small className="text-muted align-self-center">
@@ -2003,9 +1990,7 @@ export default function MilkEntryPage() {
                       ? "Connecting..."
                       : printerState.status === "reconnecting"
                         ? "Auto-connecting..."
-                        : savedPrinterLabel
-                          ? `Connect Printer (${savedPrinterLabel})`
-                          : "Connect Printer"}
+                        : "Connect Printer"}
                   </Button>
                 ))}
             </div>
@@ -2116,7 +2101,7 @@ export default function MilkEntryPage() {
                       : handleConnectScale
                   }
                 >
-                  Retry Connect
+                  Retry Scale
                 </Button>
               </Alert>
             )}
@@ -2144,154 +2129,6 @@ export default function MilkEntryPage() {
                 </Button>
               </Alert>
             )}
-          <div className="collection-saved-row d-flex flex-wrap justify-content-center align-items-center gap-2 mb-3">
-            <small className="text-muted fw-semibold">
-              Weighing Scale Settings:
-            </small>
-            {!deviceCode ? (
-              <small className="text-muted">
-                Select a device to load weighing scale settings from DB.
-              </small>
-            ) : isSelectedDeviceFetching && !selectedScaleSettings ? (
-              <small className="text-muted">
-                Loading weighing scale settings...
-              </small>
-            ) : !selectedScaleSettings ? (
-              <small className="text-muted">
-                No weighing scale settings saved in DB for this device.
-              </small>
-            ) : (
-              <div className="d-inline-flex flex-wrap align-items-center gap-2 border rounded px-2 py-1 bg-white">
-                <div className="collection-scale-spec-list">
-                  <span className="collection-spec-chip">
-                    Scale: <strong>{dbSelectedScale || "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Baud: <strong>{dbBaudRate ?? "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Data: <strong>{dbDataBits ?? "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Parity: <strong>{dbParity ?? "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Stop: <strong>{dbStopBits ?? "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Accuracy:{" "}
-                    <strong>
-                      {dbAccuracy !== undefined &&
-                      dbAccuracy !== null &&
-                      dbAccuracy !== ""
-                        ? `${dbAccuracy} mL`
-                        : "—"}
-                    </strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Tare: <strong>{dbTareCommand || "—"}</strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Auto Tare:{" "}
-                    <strong>
-                      {typeof dbAutoTare === "boolean"
-                        ? dbAutoTare
-                          ? "On"
-                          : "Off"
-                        : "—"}
-                    </strong>
-                  </span>
-                  <span className="collection-spec-chip">
-                    Auto Connect:{" "}
-                    <strong>
-                      {typeof dbAutoConnect === "boolean"
-                        ? dbAutoConnect
-                          ? "On"
-                          : "Off"
-                        : "—"}
-                    </strong>
-                  </span>
-                </div>
-                {isSerialScaleSupported() && !isScaleConnected && (
-                  <>
-                    {scaleMatchStatus === "no_scale_selected" ? (
-                      <>
-                        <small className="text-warning fw-semibold">
-                          No weighing scale selected. Please select a scale from
-                          the list to pair.
-                        </small>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline-primary"
-                          className="py-0 px-2"
-                          disabled={isScaleBusy}
-                          onClick={handleConnectScale}
-                        >
-                          Select Scale from List
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline-warning"
-                          className="py-0 px-2"
-                          onClick={() =>
-                            navigate("/settings", {
-                              state: {
-                                activeTab: "weighing-scale",
-                                returnTo: "/collection",
-                                selectedDeviceId: deviceCode,
-                                reason: "no_scale_selected",
-                              },
-                            })
-                          }
-                        >
-                          Go to Scale Settings
-                        </Button>
-                      </>
-                    ) : scaleMatchStatus === "incompatible" ? (
-                      <>
-                        <small className="text-warning fw-semibold">
-                          Saved scale "{dbSelectedScale}" is not paired or not
-                          compatible with available Bluetooth devices. Please
-                          select from the list to pair.
-                        </small>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline-primary"
-                          className="py-0 px-2"
-                          disabled={isScaleBusy}
-                          onClick={handleConnectScale}
-                        >
-                          Select from List
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline-warning"
-                          className="py-0 px-2"
-                          onClick={() =>
-                            navigate("/settings", {
-                              state: {
-                                activeTab: "weighing-scale",
-                                returnTo: "/collection",
-                                selectedDeviceId: deviceCode,
-                                reason: "incompatible_name",
-                                savedScaleName: dbSelectedScale,
-                              },
-                            })
-                          }
-                        >
-                          Go to Scale Settings
-                        </Button>
-                      </>
-                    ) : null}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
           {isDairy && (
             <div className="collection-device-picker d-flex flex-row align-items-center gap-3 mb-3">
               <Form.Label

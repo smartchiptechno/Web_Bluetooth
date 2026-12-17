@@ -32,7 +32,6 @@ import {
   getStoredSerialScaleConfig,
   isSerialScaleConnected,
   isSerialScaleSupported,
-  normalizeComPortValue,
   normalizeWeighingScaleSettings,
   pairBluetoothSerialScale,
   setSerialScaleAccuracy,
@@ -683,12 +682,42 @@ const SettingsPage = () => {
     }
   };
 
+  const PillSwitch = ({
+    id,
+    ariaLabel,
+    checked,
+    onChange,
+    switchLabel,
+    className = "",
+  }) => (
+    <div
+      className={`setting-switch setting-switch-pill ${
+        checked ? "is-checked" : ""
+      } ${className}`.trim()}
+    >
+      <input
+        type="checkbox"
+        id={id}
+        checked={checked}
+        onChange={onChange}
+        className="setting-switch-pill-input"
+        aria-label={ariaLabel}
+      />
+      <span className="setting-switch-pill-track" aria-hidden="true">
+        <span className="setting-switch-pill-text">{switchLabel}</span>
+        <span className="setting-switch-pill-thumb" />
+      </span>
+    </div>
+  );
+
   const SwitchControl = ({
+    id,
     label,
     checked,
     onChange,
     icon: Icon,
     description,
+    switchLabel,
   }) => (
     <div className="setting-switch-item">
       <div className="setting-switch-content">
@@ -702,12 +731,24 @@ const SettingsPage = () => {
           )}
         </div>
       </div>
-      <Form.Check
-        type="switch"
-        checked={checked}
-        onChange={onChange}
-        className="setting-switch"
-      />
+      {switchLabel ? (
+        <PillSwitch
+          id={id}
+          ariaLabel={label}
+          checked={checked}
+          onChange={onChange}
+          switchLabel={switchLabel}
+        />
+      ) : (
+        <Form.Check
+          type="switch"
+          id={id}
+          checked={checked}
+          onChange={onChange}
+          className="setting-switch"
+          aria-label={label}
+        />
+      )}
     </div>
   );
 
@@ -776,16 +817,16 @@ const SettingsPage = () => {
         {!isLoading && deviceData && selectedDeviceId && (
           <Card className="settings-main-card">
             <Card.Header className="settings-header">
-              <div className="d-flex align-items-center justify-content-between">
+              <div className="d-flex align-items-center justify-content-between settings-header-content">
                 <div className="d-flex align-items-center">
                   <FaCog className="me-1" />
                   <span style={{ fontSize: "1.2em", fontWeight: "700" }}>
                     Device Configuration
                   </span>
                 </div>
-                <div className="d-flex align-items-center">
+                <div className="d-flex align-items-center flex-wrap gap-2 settings-header-badges">
                   {selectedDeviceId && (
-                    <Badge bg="primary" className="me-3 device-id-badge">
+                    <Badge bg="primary" className="device-id-badge">
                       {selectedDeviceId}
                     </Badge>
                   )}
@@ -918,7 +959,9 @@ const SettingsPage = () => {
                         </div>
                         <div className="settings-section">
                           <SwitchControl
+                            id="general-server-control-switch"
                             label="Server Control"
+                            switchLabel={settings.serverControl ? "ON" : "OFF"}
                             checked={settings.serverControl}
                             onChange={(e) =>
                               handleChange("serverControl", e.target.checked)
@@ -927,7 +970,11 @@ const SettingsPage = () => {
                             description="Enable server-based control for this device"
                           />
                           <SwitchControl
+                            id="general-machine-lock-switch"
                             label="Machine Lock"
+                            switchLabel={
+                              settings.machineLock ? "LOCK" : "UNLOCK"
+                            }
                             checked={settings.machineLock}
                             onChange={(e) =>
                               handleChange("machineLock", e.target.checked)
@@ -1031,7 +1078,13 @@ const SettingsPage = () => {
                               <Row>
                                 <Col md={6}>
                                   <SwitchControl
-                                    label={`Weight Mode (${settings.weightMode === "AUTO" ? "AUTO" : "MANUAL"})`}
+                                    id="milk-analysis-weight-mode-switch"
+                                    label="Weight Mode"
+                                    switchLabel={
+                                      settings.weightMode === "AUTO"
+                                        ? "AUTO"
+                                        : "MANUAL"
+                                    }
                                     checked={settings.weightMode === "AUTO"}
                                     onChange={(e) =>
                                       handleChange(
@@ -1040,12 +1093,18 @@ const SettingsPage = () => {
                                       )
                                     }
                                     icon={FaWeightHanging}
-                                    description="Toggle between AUTO and MANUAL weight mode"
+                                    description="Select AUTO or MANUAL weight mode"
                                   />
                                 </Col>
                                 <Col md={6}>
                                   <SwitchControl
-                                    label={`Analyzer Mode (${settings.fatMode === "AUTO" ? "AUTO" : "MANUAL"})`}
+                                    id="milk-analysis-analyzer-mode-switch"
+                                    label="Analyzer Mode"
+                                    switchLabel={
+                                      settings.fatMode === "AUTO"
+                                        ? "AUTO"
+                                        : "MANUAL"
+                                    }
                                     checked={settings.fatMode === "AUTO"}
                                     onChange={(e) =>
                                       handleChange(
@@ -1054,7 +1113,7 @@ const SettingsPage = () => {
                                       )
                                     }
                                     icon={FaChartLine}
-                                    description="Toggle between AUTO and MANUAL analyzer mode"
+                                    description="Select AUTO or MANUAL analyzer mode"
                                   />
                                 </Col>
                               </Row>
@@ -1062,7 +1121,13 @@ const SettingsPage = () => {
                               <Row>
                                 <Col md={6}>
                                   <SwitchControl
+                                    id="milk-analysis-clr-table-switch"
                                     label="CLR Based Table"
+                                    switchLabel={
+                                      settings.clrBasedTable
+                                        ? "ENABLE"
+                                        : "DISABLE"
+                                    }
                                     checked={settings.clrBasedTable}
                                     onChange={(e) =>
                                       handleChange(
@@ -1076,7 +1141,11 @@ const SettingsPage = () => {
                                 </Col>
                                 <Col md={6}>
                                   <SwitchControl
+                                    id="milk-analysis-mixed-milk-switch"
                                     label="Mixed Milk"
+                                    switchLabel={
+                                      settings.mixedMilk ? "ENABLE" : "DISABLE"
+                                    }
                                     checked={settings.mixedMilk}
                                     onChange={(e) =>
                                       handleChange(
@@ -1092,10 +1161,14 @@ const SettingsPage = () => {
                               <Row>
                                 <Col md={6}>
                                   <SwitchControl
+                                    id="milk-analysis-use-cow-snf-switch"
                                     label={
                                       settings.clrBasedTable
                                         ? "Use Cow CLR"
                                         : "Use Cow SNF"
+                                    }
+                                    switchLabel={
+                                      settings.useCowSnf ? "ENABLE" : "DISABLE"
                                     }
                                     checked={settings.useCowSnf}
                                     onChange={(e) =>
@@ -1114,10 +1187,14 @@ const SettingsPage = () => {
                                 </Col>
                                 <Col md={6}>
                                   <SwitchControl
+                                    id="milk-analysis-use-buf-snf-switch"
                                     label={
                                       settings.clrBasedTable
                                         ? "Use Buf CLR"
                                         : "Use Buf SNF"
+                                    }
+                                    switchLabel={
+                                      settings.useBufSnf ? "ENABLE" : "DISABLE"
                                     }
                                     checked={settings.useBufSnf}
                                     onChange={(e) =>
@@ -1138,7 +1215,13 @@ const SettingsPage = () => {
                               <Row>
                                 <Col md={6}>
                                   <SwitchControl
-                                    label="High FAT Accept"
+                                    id="milk-analysis-high-fat-switch"
+                                    label="High FAT"
+                                    switchLabel={
+                                      settings.highFatAccept
+                                        ? "ACCEPT"
+                                        : "REJECT"
+                                    }
                                     checked={settings.highFatAccept}
                                     onChange={(e) =>
                                       handleChange(
@@ -1147,12 +1230,18 @@ const SettingsPage = () => {
                                       )
                                     }
                                     icon={FaTint}
-                                    description="Accept milk with high fat content"
+                                    description="Accept or reject milk with high fat content"
                                   />
                                 </Col>
                                 <Col md={6}>
                                   <SwitchControl
-                                    label="Low FAT Accept"
+                                    id="milk-analysis-low-fat-switch"
+                                    label="Low FAT"
+                                    switchLabel={
+                                      settings.lowFatAccept
+                                        ? "ACCEPT"
+                                        : "REJECT"
+                                    }
                                     checked={settings.lowFatAccept}
                                     onChange={(e) =>
                                       handleChange(
@@ -1161,7 +1250,7 @@ const SettingsPage = () => {
                                       )
                                     }
                                     icon={FaTint}
-                                    description="Accept milk with low fat content"
+                                    description="Accept or reject milk with low fat content"
                                   />
                                 </Col>
                               </Row>
@@ -1190,7 +1279,7 @@ const SettingsPage = () => {
                             <Alert variant="warning" className="mb-3">
                               {scaleRedirectReason === "no_scale_selected"
                                 ? "No weighing scale is saved in DB. Pair your Bluetooth weighing scale and click Save Settings to continue to Collection."
-                                : `Saved scale "${scaleSavedName || "COM Port"}" needs Bluetooth pairing. Click Pair Bluetooth and then Save Settings to return to Collection.`}
+                                : `Saved scale "${scaleSavedName || "Bluetooth Scale"}" needs Bluetooth pairing. Click Pair Bluetooth and then Save Settings to return to Collection.`}
                             </Alert>
                           )}
                           <Card className="scale-serial-settings-card">
@@ -1200,14 +1289,13 @@ const SettingsPage = () => {
                                 <Col md={8} sm={12}>
                                   <Form.Group controlId="scale-settings-selected-scale">
                                     <Form.Label>
-                                      Weighing Scale COM Port
+                                      Weighing Scale Bluetooth Name
                                     </Form.Label>
                                     <InputGroup>
                                       <Form.Control
                                         type="text"
-                                        list="weighing-scale-presets"
                                         aria-label="Weighing Scale Selection"
-                                        placeholder="Enter COM port (e.g. COM5)"
+                                        placeholder="Enter or pair Bluetooth device name (e.g. HC-05)"
                                         value={
                                           scaleSerialSettings.selectedScale
                                         }
@@ -1220,37 +1308,10 @@ const SettingsPage = () => {
                                         onBlur={(event) =>
                                           handleScaleSerialSettingChange(
                                             "selectedScale",
-                                            normalizeComPortValue(
-                                              event.target.value,
-                                            ),
+                                            event.target.value.trim(),
                                           )
                                         }
                                       />
-                                      <datalist id="weighing-scale-presets">
-                                        {Array.from(
-                                          new Set(
-                                            [
-                                              "COM1",
-                                              "COM2",
-                                              "COM3",
-                                              "COM4",
-                                              "COM5",
-                                              "COM6",
-                                              "COM7",
-                                              "COM8",
-                                              "COM9",
-                                              "COM10",
-                                              storedScaleConfig?.scaleName,
-                                              scaleSerialSettings.selectedScale,
-                                            ].filter(Boolean),
-                                          ),
-                                        ).map((scaleName) => (
-                                          <option
-                                            key={scaleName}
-                                            value={scaleName}
-                                          />
-                                        ))}
-                                      </datalist>
                                       <Button
                                         type="button"
                                         variant="outline-primary"
@@ -1282,7 +1343,7 @@ const SettingsPage = () => {
                                     )}
                                     <Form.Text className="text-muted">
                                       {isSerialScaleSupported()
-                                        ? "Pair your Bluetooth weighing scale (auto-fills COM port when available, or enter e.g. COM5)."
+                                        ? "Pair your Bluetooth weighing scale or enter its Bluetooth device name."
                                         : "Bluetooth serial pairing requires Chrome or Edge."}
                                     </Form.Text>
                                   </Form.Group>
@@ -1290,22 +1351,26 @@ const SettingsPage = () => {
                                 <Col md={4} sm={6}>
                                   <Form.Group controlId="scale-settings-auto-connect">
                                     <Form.Label>Auto Connect</Form.Label>
-                                    <Form.Check
-                                      type="switch"
-                                      id="scale-settings-auto-connect-switch"
-                                      label={
-                                        scaleSerialSettings.autoConnect
-                                          ? "On"
-                                          : "Off"
-                                      }
-                                      checked={scaleSerialSettings.autoConnect}
-                                      onChange={(event) =>
-                                        handleScaleSerialSettingChange(
-                                          "autoConnect",
-                                          event.target.checked,
-                                        )
-                                      }
-                                    />
+                                    <div className="setting-switch-inline-wrap">
+                                      <PillSwitch
+                                        id="scale-settings-auto-connect-switch"
+                                        ariaLabel="Weighing Scale Auto Connect"
+                                        switchLabel={
+                                          scaleSerialSettings.autoConnect
+                                            ? "ON"
+                                            : "OFF"
+                                        }
+                                        checked={
+                                          scaleSerialSettings.autoConnect
+                                        }
+                                        onChange={(event) =>
+                                          handleScaleSerialSettingChange(
+                                            "autoConnect",
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <Form.Text className="text-muted">
                                       Automatically connect the selected
                                       weighing scale.
@@ -1446,21 +1511,24 @@ const SettingsPage = () => {
                                 <Col md={4} sm={6}>
                                   <Form.Group controlId="scale-settings-auto-tare">
                                     <Form.Label>Auto Tare</Form.Label>
-                                    <Form.Check
-                                      type="switch"
-                                      label={
-                                        scaleSerialSettings.autoTare
-                                          ? "On"
-                                          : "Off"
-                                      }
-                                      checked={scaleSerialSettings.autoTare}
-                                      onChange={(event) =>
-                                        handleScaleSerialSettingChange(
-                                          "autoTare",
-                                          event.target.checked,
-                                        )
-                                      }
-                                    />
+                                    <div className="setting-switch-inline-wrap">
+                                      <PillSwitch
+                                        id="scale-settings-auto-tare"
+                                        ariaLabel="Auto Tare"
+                                        switchLabel={
+                                          scaleSerialSettings.autoTare
+                                            ? "ON"
+                                            : "OFF"
+                                        }
+                                        checked={scaleSerialSettings.autoTare}
+                                        onChange={(event) =>
+                                          handleScaleSerialSettingChange(
+                                            "autoTare",
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <Form.Text className="text-muted">
                                       Send the tare command after saving an
                                       entry.
@@ -1509,14 +1577,13 @@ const SettingsPage = () => {
                                 <Col md={8} sm={12}>
                                   <Form.Group controlId="analyzer-settings-selected-analyzer">
                                     <Form.Label>
-                                      Milk Analyzer COM Port
+                                      Milk Analyzer Bluetooth Name
                                     </Form.Label>
                                     <InputGroup>
                                       <Form.Control
                                         type="text"
-                                        list="milk-analyzer-com-presets"
                                         aria-label="Milk Analyzer Selection"
-                                        placeholder="Enter COM port (e.g. COM6)"
+                                        placeholder="Enter or pair Bluetooth device name (e.g. LactoScan-BT)"
                                         value={
                                           analyzerSerialSettings.selectedAnalyzer
                                         }
@@ -1529,36 +1596,10 @@ const SettingsPage = () => {
                                         onBlur={(event) =>
                                           handleAnalyzerSerialSettingChange(
                                             "selectedAnalyzer",
-                                            normalizeComPortValue(
-                                              event.target.value,
-                                            ),
+                                            event.target.value.trim(),
                                           )
                                         }
                                       />
-                                      <datalist id="milk-analyzer-com-presets">
-                                        {Array.from(
-                                          new Set(
-                                            [
-                                              "COM1",
-                                              "COM2",
-                                              "COM3",
-                                              "COM4",
-                                              "COM5",
-                                              "COM6",
-                                              "COM7",
-                                              "COM8",
-                                              "COM9",
-                                              "COM10",
-                                              analyzerSerialSettings.selectedAnalyzer,
-                                            ].filter(Boolean),
-                                          ),
-                                        ).map((analyzerPortName) => (
-                                          <option
-                                            key={analyzerPortName}
-                                            value={analyzerPortName}
-                                          />
-                                        ))}
-                                      </datalist>
                                       <Button
                                         type="button"
                                         variant="outline-primary"
@@ -1590,7 +1631,7 @@ const SettingsPage = () => {
                                     )}
                                     <Form.Text className="text-muted">
                                       {isSerialAnalyzerSupported()
-                                        ? "Pair your Bluetooth milk analyzer (Serial SPP / COM port)."
+                                        ? "Pair your Bluetooth milk analyzer or enter its Bluetooth device name."
                                         : "Bluetooth serial pairing requires Chrome or Edge."}
                                     </Form.Text>
                                   </Form.Group>
@@ -1598,25 +1639,26 @@ const SettingsPage = () => {
                                 <Col md={4} sm={6}>
                                   <Form.Group controlId="analyzer-settings-auto-connect">
                                     <Form.Label>Auto Connect</Form.Label>
-                                    <Form.Check
-                                      type="switch"
-                                      id="analyzer-settings-auto-connect-switch"
-                                      aria-label="Milk Analyzer Auto Connect"
-                                      label={
-                                        analyzerSerialSettings.autoConnect
-                                          ? "Auto-Connect On"
-                                          : "Auto-Connect Off"
-                                      }
-                                      checked={
-                                        analyzerSerialSettings.autoConnect
-                                      }
-                                      onChange={(event) =>
-                                        handleAnalyzerSerialSettingChange(
-                                          "autoConnect",
-                                          event.target.checked,
-                                        )
-                                      }
-                                    />
+                                    <div className="setting-switch-inline-wrap">
+                                      <PillSwitch
+                                        id="analyzer-settings-auto-connect-switch"
+                                        ariaLabel="Milk Analyzer Auto Connect"
+                                        switchLabel={
+                                          analyzerSerialSettings.autoConnect
+                                            ? "ON"
+                                            : "OFF"
+                                        }
+                                        checked={
+                                          analyzerSerialSettings.autoConnect
+                                        }
+                                        onChange={(event) =>
+                                          handleAnalyzerSerialSettingChange(
+                                            "autoConnect",
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <Form.Text className="text-muted">
                                       Automatically connect the selected milk
                                       analyzer.
@@ -1873,23 +1915,24 @@ const SettingsPage = () => {
                                 <Col md={4} sm={6}>
                                   <Form.Group controlId="printer-settings-auto-connect">
                                     <Form.Label>Auto Connect</Form.Label>
-                                    <Form.Check
-                                      type="switch"
-                                      id="printer-settings-auto-connect-switch"
-                                      aria-label="Bluetooth Printer Auto Connect"
-                                      label={
-                                        printerSettings.autoConnect
-                                          ? "Enabled"
-                                          : "Disabled"
-                                      }
-                                      checked={printerSettings.autoConnect}
-                                      onChange={(event) =>
-                                        handlePrinterSettingChange(
-                                          "autoConnect",
-                                          event.target.checked,
-                                        )
-                                      }
-                                    />
+                                    <div className="setting-switch-inline-wrap">
+                                      <PillSwitch
+                                        id="printer-settings-auto-connect-switch"
+                                        ariaLabel="Bluetooth Printer Auto Connect"
+                                        switchLabel={
+                                          printerSettings.autoConnect
+                                            ? "ON"
+                                            : "OFF"
+                                        }
+                                        checked={printerSettings.autoConnect}
+                                        onChange={(event) =>
+                                          handlePrinterSettingChange(
+                                            "autoConnect",
+                                            event.target.checked,
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <Form.Text className="text-muted">
                                       Automatically connect the selected
                                       Bluetooth printer.
@@ -1918,7 +1961,7 @@ const SettingsPage = () => {
                                       return (
                                         <div
                                           key={key}
-                                          className="d-inline-flex align-items-center gap-2 border rounded px-2 py-1 bg-white"
+                                          className="d-inline-flex flex-wrap align-items-center gap-2 border rounded px-2 py-1 bg-white"
                                         >
                                           <Badge
                                             bg={
@@ -1999,7 +2042,11 @@ const SettingsPage = () => {
                         </div>
                         <div className="settings-section">
                           <SwitchControl
+                            id="dpu-member-list-switch"
                             label="DPU Member List"
+                            switchLabel={
+                              settings.dpuMemberList ? "ENABLE" : "DISABLE"
+                            }
                             checked={settings.dpuMemberList}
                             onChange={(e) =>
                               handleChange("dpuMemberList", e.target.checked)
@@ -2008,7 +2055,11 @@ const SettingsPage = () => {
                             description="Enable DPU member list functionality"
                           />
                           <SwitchControl
+                            id="dpu-rate-tables-switch"
                             label="DPU Rate Tables"
+                            switchLabel={
+                              settings.dpuRateTables ? "ENABLE" : "DISABLE"
+                            }
                             checked={settings.dpuRateTables}
                             onChange={(e) =>
                               handleChange("dpuRateTables", e.target.checked)
@@ -2017,7 +2068,13 @@ const SettingsPage = () => {
                             description="Enable DPU rate table management"
                           />
                           <SwitchControl
+                            id="dpu-collection-mode-control-switch"
                             label="DPU Collection Mode Control"
+                            switchLabel={
+                              settings.dpuCollectionModeControl
+                                ? "ENABLE"
+                                : "DISABLE"
+                            }
                             checked={settings.dpuCollectionModeControl}
                             onChange={(e) =>
                               handleChange(
@@ -2047,7 +2104,11 @@ const SettingsPage = () => {
                         </div>
                         <div className="settings-section">
                           <SwitchControl
+                            id="automation-auto-transfer-switch"
                             label="Auto Transfer"
+                            switchLabel={
+                              settings.autoTransfer ? "ENABLE" : "DISABLE"
+                            }
                             checked={settings.autoTransfer}
                             onChange={(e) =>
                               handleChange("autoTransfer", e.target.checked)
@@ -2056,7 +2117,11 @@ const SettingsPage = () => {
                             description="Enable automatic data transfer"
                           />
                           <SwitchControl
+                            id="automation-auto-shift-close-switch"
                             label="Auto Shift Close"
+                            switchLabel={
+                              settings.autoShiftClose ? "ENABLE" : "DISABLE"
+                            }
                             checked={settings.autoShiftClose}
                             onChange={(e) =>
                               handleChange("autoShiftClose", e.target.checked)
@@ -2083,7 +2148,11 @@ const SettingsPage = () => {
                         </div>
                         <div className="settings-section">
                           <SwitchControl
+                            id="commission-type-switch"
                             label="Commission Type"
+                            switchLabel={
+                              settings.commissionType ? "ENABLE" : "DISABLE"
+                            }
                             checked={settings.commissionType}
                             onChange={(e) =>
                               handleChange("commissionType", e.target.checked)
@@ -2210,7 +2279,11 @@ const SettingsPage = () => {
                         </div>
                         <div className="settings-section">
                           <SwitchControl
+                            id="security-machine-lock-switch"
                             label="Machine Lock"
+                            switchLabel={
+                              settings.machineLock ? "LOCK" : "UNLOCK"
+                            }
                             checked={settings.machineLock}
                             onChange={(e) =>
                               handleChange("machineLock", e.target.checked)
@@ -2231,7 +2304,7 @@ const SettingsPage = () => {
         {!isLoading && deviceData && selectedDeviceId && (
           <Card className="save-settings-card mt-4">
             <Card.Body className="p-4">
-              <div className="d-flex align-items-center justify-content-between">
+              <div className="d-flex align-items-center justify-content-between save-settings-row">
                 <div className="save-settings-info">
                   <h6 className="save-settings-title">
                     <FaSave className="me-1" />

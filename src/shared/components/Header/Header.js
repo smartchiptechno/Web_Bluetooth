@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import './Header.scss';
 import { faSignOut } from '@fortawesome/free-solid-svg-icons';
-import { ButtonGroup, Dropdown } from 'react-bootstrap';
+import { ButtonGroup, Dropdown, OverlayTrigger, Tooltip } from 'react-bootstrap';
 import brandLogo from '../../../assets/smatrchipLogo.png';
 import { useDispatch, useSelector } from 'react-redux';
 import { useEffect } from 'react';
@@ -56,7 +56,7 @@ const Header = () => {
                 </div>
 
                 <div className="d-flex align-items-center">
-                    <Dropdown as={ButtonGroup}>
+                    <Dropdown as={ButtonGroup} className="desktopProfileDropdown">
                         <Dropdown.Toggle split variant="success" id="dropdown-split-basic">
 
                             {(userInfo?.dairyName || userInfo?.deviceName) && (
@@ -73,6 +73,23 @@ const Header = () => {
                             </Dropdown.Item>
                         </Dropdown.Menu>
                     </Dropdown>
+                    <OverlayTrigger
+                        placement="left"
+                        overlay={
+                            <Tooltip id="mobile-logout-tooltip">
+                                {displayLabel ? `${displayLabel} (Logout)` : "Logout"}
+                            </Tooltip>
+                        }
+                    >
+                        <button
+                            type="button"
+                            className="mobileLogoutBtn"
+                            onClick={handleLogout}
+                            aria-label={displayLabel ? `Logout ${displayLabel}` : "Logout"}
+                        >
+                            <FontAwesomeIcon icon={faSignOut} />
+                        </button>
+                    </OverlayTrigger>
                 </div>
             </div>
         </div>

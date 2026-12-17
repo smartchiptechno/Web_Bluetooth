@@ -21,8 +21,8 @@ const DEFAULT_SERIAL_SETTINGS = {
 };
 export const BLUETOOTH_SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb";
 const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
-const SCALE_NOT_CONNECTED_MESSAGE =
-  "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+export const SCALE_NOT_CONNECTED_MESSAGE =
+  "Weighing scale not connected. Device is not responding.";
 
 const notifyScaleListeners = (event = {}) => {
   const state = {
@@ -120,6 +120,9 @@ export const extractComPortFromText = (value) => {
   return match ? match[1].toUpperCase() : "";
 };
 
+export const normalizeSerialDeviceName = (value) =>
+  typeof value === "string" ? value.trim() : "";
+
 export const normalizeComPortValue = (value) => {
   if (typeof value !== "string") return "";
   const trimmed = value.trim();
@@ -175,8 +178,8 @@ export const toDbWeighingScaleSettings = (settings = {}, extra = {}) => {
   const normalized = normalizeWeighingScaleSettings(settings);
   const selectedScale =
     typeof extra.selectedScale === "string"
-      ? normalizeComPortValue(extra.selectedScale)
-      : normalizeComPortValue(normalized.selectedScale);
+      ? normalizeSerialDeviceName(extra.selectedScale)
+      : normalizeSerialDeviceName(normalized.selectedScale);
   const autoConnect =
     typeof extra.autoConnect === "boolean"
       ? extra.autoConnect
@@ -253,15 +256,15 @@ const saveSerialScaleConfig = (port, serialSettings, overrides = {}) => {
     info.bluetoothServiceClassId.trim()
       ? info.bluetoothServiceClassId.trim()
       : null;
-  const portComPort = getPortComPort(port);
-  const overrideScaleName = normalizeComPortValue(overrides.scaleName);
+  const portDeviceName = getPortDeviceName(port);
+  const overrideScaleName = normalizeSerialDeviceName(overrides.scaleName);
   const fallbackScaleName = currentConfig?.scaleName || "";
 
   setItemToLocalStorage(AppConstants.serialScale, {
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
     productId: Number.isInteger(info.usbProductId) ? info.usbProductId : null,
     bluetoothServiceClassId,
-    scaleName: portComPort || overrideScaleName || fallbackScaleName,
+    scaleName: overrideScaleName || portDeviceName || fallbackScaleName,
     portIndex: Number.isInteger(overrides.portIndex)
       ? overrides.portIndex
       : currentConfig && Number.isInteger(currentConfig.portIndex)
@@ -438,14 +441,12 @@ export const pairBluetoothSerialScale = async (options = {}) => {
 
   const portIndex = await getPermittedPortIndex(port);
 
-  const portComPort = getPortComPort(port);
-  const optionComPort = normalizeComPortValue(
-    options.comPort || options.scaleName || "",
+  const portDeviceName = getPortDeviceName(port);
+  const optionDeviceName = normalizeSerialDeviceName(
+    options.scaleName || options.selectedScale || options.deviceName || "",
   );
   const resolvedName =
-    portComPort ||
-    optionComPort ||
-    (Number.isInteger(portIndex) ? `COM Port ${portIndex + 1}` : "COM Port");
+    portDeviceName || optionDeviceName || "Bluetooth Scale";
 
   saveSerialScaleConfig(port, serialSettings, {
     scaleName: resolvedName,
@@ -458,7 +459,7 @@ export const pairBluetoothSerialScale = async (options = {}) => {
 
   return {
     scaleName: resolvedName,
-    comPort: resolvedName,
+    deviceName: resolvedName,
     portIndex,
     bluetoothServiceClassId: info.bluetoothServiceClassId || null,
     vendorId: Number.isInteger(info.usbVendorId) ? info.usbVendorId : null,
