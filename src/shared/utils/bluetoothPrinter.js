@@ -531,7 +531,9 @@ const scheduleReconnect = (device, serviceUuid, attempt = 0) => {
     }
 
     try {
-      await connectToBluetoothDevice(device, serviceUuid);
+      await connectToBluetoothDevice(device, serviceUuid, {
+        feedPaper: false,
+      });
     } catch (_) {
       scheduleReconnect(device, serviceUuid, attempt + 1);
     }
@@ -634,6 +636,13 @@ const connectToBluetoothDevice = async (
   });
 
   notifyListeners();
+  if (options?.feedPaper !== false) {
+    try {
+      await feedPrinterPaper(2);
+    } catch (_) {
+      // Keep the Bluetooth printer connected even if initial paper feed fails.
+    }
+  }
   return device.name || "Bluetooth Printer";
 };
 
@@ -794,7 +803,7 @@ export const getSavedPrinterCompatibility = async (targetPrinter) => {
 };
 
 export const autoConnectBluetoothPrinter = async ({
-  timeoutMs = 5000,
+  timeoutMs = 8000,
   selectedPrinter = "",
   deviceId = "",
   serviceUuid = null,
@@ -941,7 +950,28 @@ export const autoConnectBluetoothPrinter = async ({
                 id: bluetoothDevice.id || stored.id || "",
               };
             } catch (_) {
-              // Try the next stored device.
+              // Retry direct GATT connect once in case watchAdvertisements failed/is blocked.
+              try {
+                const name = await connectToBluetoothDevice(
+                  bluetoothDevice,
+                  stored.serviceUuid,
+                  {
+                    autoConnect:
+                      typeof autoConnect === "boolean"
+                        ? autoConnect
+                        : stored.autoConnect !== false,
+                    maxConnectAttempts: 1,
+                  },
+                );
+                return {
+                  connected: true,
+                  alreadyConnected: false,
+                  name,
+                  id: bluetoothDevice.id || stored.id || "",
+                };
+              } catch (_) {
+                // Try the next stored device.
+              }
             }
           }
         }
@@ -1110,6 +1140,19 @@ const writeInChunks = async (bytes, chunkSize = 20) => {
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
     await writeCharacteristic(bytes.slice(offset, offset + chunkSize));
   }
+};
+
+export const feedPrinterPaper = async (lines = 2) => {
+  if (!isBleConnected() && !isSppConnected()) {
+    throw new Error("Connect a Bluetooth printer before feeding paper.");
+  }
+
+  const normalizedLines = Math.min(
+    Math.max(Math.round(Number(lines) || 2), 1),
+    10,
+  );
+  const feedCommand = `${ESC}@${"\n".repeat(normalizedLines)}`;
+  await writeInChunks(new TextEncoder().encode(feedCommand));
 };
 
 const textLine = (text, width = 32) => {

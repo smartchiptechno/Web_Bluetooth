@@ -121,6 +121,7 @@ export default function MilkEntryPage() {
   );
   const printerName = printerState.connected ? printerState.deviceName : "";
   const [printerMatchStatus, setPrinterMatchStatus] = useState("checking");
+  const [printerConnectionError, setPrinterConnectionError] = useState("");
   const [isPrinterBusy, setIsPrinterBusy] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const printerPrintLockRef = useRef(false);
@@ -203,6 +204,9 @@ export default function MilkEntryPage() {
     let isMounted = true;
     const unsubscribe = subscribeBluetoothPrinter((nextState) => {
       setPrinterState(nextState);
+      if (nextState.connected) {
+        setPrinterConnectionError("");
+      }
     });
     const unsubscribeScale = subscribeSerialScale((scaleState) => {
       if (!isMounted) return;
@@ -435,67 +439,6 @@ export default function MilkEntryPage() {
         ? dbPrinterAutoConnect
         : effectivePrinterTarget?.autoConnect !== false;
 
-    if (!effectivePrinterTarget) {
-      setPrinterMatchStatus("no_printer_selected");
-    } else {
-      getSavedPrinterCompatibility(effectivePrinterTarget)
-        .then((compatibility) => {
-          if (!isMounted) return;
-          if (!compatibility.compatible) {
-            const nextPrinterStatus =
-              compatibility.reason === "no_printer_selected"
-                ? "no_printer_selected"
-                : compatibility.reason === "unsupported"
-                  ? "unsupported"
-                  : "not_paired";
-            setPrinterMatchStatus(nextPrinterStatus);
-            if (nextPrinterStatus === "not_paired") {
-              const printerAlertKey = `${deviceCode}:${effectivePrinterTarget.id || effectivePrinterTarget.name}`;
-              if (notifiedPrinterPairingKeyRef.current !== printerAlertKey) {
-                notifiedPrinterPairingKeyRef.current = printerAlertKey;
-                errorToast(
-                  `Saved printer "${effectivePrinterTarget.name}" is not paired with Bluetooth. Please pair your Bluetooth printer first.`,
-                );
-              }
-            }
-            return;
-          }
-
-          notifiedPrinterPairingKeyRef.current = "";
-          setPrinterMatchStatus("compatible");
-          if (
-            !shouldPrinterAutoConnect ||
-            getBluetoothPrinterState().connected
-          ) {
-            return;
-          }
-
-          autoConnectBluetoothPrinter({
-            selectedPrinter: effectivePrinterTarget.name,
-            deviceId: effectivePrinterTarget.id,
-            serviceUuid: effectivePrinterTarget.serviceUuid,
-            transport: effectivePrinterTarget.transport,
-            autoConnect: true,
-          })
-            .then((result) => {
-              if (!isMounted) return;
-              if (result?.connected) {
-                setPrinterState(getBluetoothPrinterState());
-                if (!result.alreadyConnected) {
-                  successToast(
-                    `${result.name || effectivePrinterTarget.name} connected automatically.`,
-                  );
-                }
-              }
-            })
-            .catch(() => {
-              // Keep manual reconnect available if saved printer is offline.
-            });
-        })
-        .catch(() => {
-          if (isMounted) setPrinterMatchStatus("not_paired");
-        });
-    }
     setTareCommand(dbTareCommand);
     setIsAutoTareEnabled(dbAutoTare === true);
     setScaleBaudRate(
@@ -512,6 +455,25 @@ export default function MilkEntryPage() {
         ? dbAutoConnect
         : storedConfig?.autoConnect === true;
 
+    const storedAnalyzerConfig = getStoredSerialAnalyzerConfig();
+    const effectiveSelectedAnalyzer =
+      dbSelectedAnalyzer || storedAnalyzerConfig?.selectedAnalyzer || "";
+    const effectiveAnalyzerSettings = selectedAnalyzerSettings
+      ? analyzerSettingsSummary
+      : storedAnalyzerConfig || analyzerSettingsSummary;
+    const shouldAutoConnectAnalyzer =
+      typeof dbAnalyzerAutoConnect === "boolean"
+        ? dbAnalyzerAutoConnect
+        : storedAnalyzerConfig?.autoConnect === true;
+
+    if (typeof dbAnalyzerAutoConnect === "boolean") {
+      setSerialAnalyzerAutoConnect(dbAnalyzerAutoConnect);
+    }
+
+    setPrinterConnectionError("");
+    setScaleConnectionError("");
+    setAnalyzerConnectionError("");
+
     const notifyScalePairingNeeded = (reason) => {
       if (!isSerialScaleSupported()) return;
       const message =
@@ -525,10 +487,22 @@ export default function MilkEntryPage() {
       errorToast(message);
     };
 
-    setScaleConnectionError("");
-    getSavedScaleCompatibility(effectiveSelectedScale)
-      .then((compatibility) => {
-        if (!isMounted) return;
+    const BLUETOOTH_RFCOMM_SETTLE_MS = 800;
+    const BLUETOOTH_GATT_SETTLE_MS = 200;
+    const settleBluetoothRadio = async (
+      hasPriorHandshake,
+      delayMs = BLUETOOTH_RFCOMM_SETTLE_MS,
+    ) => {
+      if (!hasPriorHandshake) return;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    };
+
+    const connectScaleStep = async () => {
+      try {
+        const compatibility = await getSavedScaleCompatibility(
+          effectiveSelectedScale,
+        );
+        if (!isMounted) return false;
         if (!compatibility.compatible) {
           const nextStatus =
             compatibility.reason === "no_scale_selected"
@@ -545,77 +519,69 @@ export default function MilkEntryPage() {
           if (compatibility.reason !== "unsupported") {
             notifyScalePairingNeeded(compatibility.reason);
           }
-          return;
+          return false;
         }
 
         redirectedPairingKeyRef.current = "";
         setScaleMatchStatus("compatible");
-        if (!shouldAutoConnect) return;
+        if (!shouldAutoConnect) return false;
 
         setIsScaleBusy(true);
-        autoConnectSerialScale(undefined, undefined, {
-          autoConnect: true,
-          selectedScale: effectiveSelectedScale,
-          serialSettings: scaleSettingsSummary,
-        })
-          .then((result) => {
-            if (!isMounted) return;
-            if (result?.connected) {
-              setIsScaleConnected(true);
-              setScaleConnectionError("");
-              setScaleConfig(getStoredSerialScaleConfig());
-              if (!result.alreadyConnected) {
-                successToast(
-                  `${effectiveSelectedScale || "Weighing scale"} connected automatically.`,
-                );
-              }
-            } else {
-              setScaleMatchStatus("incompatible");
-              notifyScalePairingNeeded("not_paired");
-            }
-          })
-          .catch((err) => {
-            if (!isMounted) return;
-            const message =
-              err?.message ||
-              "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
-            setIsScaleConnected(false);
-            setScaleConnectionError(message);
-            errorToast(message);
-          })
-          .finally(() => {
-            if (isMounted) setIsScaleBusy(false);
+        try {
+          const result = await autoConnectSerialScale(undefined, undefined, {
+            autoConnect: true,
+            selectedScale: effectiveSelectedScale,
+            serialSettings: scaleSettingsSummary,
           });
-      })
-      .catch(() => {
+          if (!isMounted) return true;
+          if (result?.connected) {
+            setIsScaleConnected(true);
+            setScaleConnectionError("");
+            setScaleConfig(getStoredSerialScaleConfig());
+            if (!result.alreadyConnected) {
+              successToast(
+                `${effectiveSelectedScale || "Weighing scale"} connected automatically.`,
+              );
+            }
+          } else {
+            setScaleMatchStatus("incompatible");
+            notifyScalePairingNeeded("not_paired");
+          }
+        } catch (err) {
+          if (!isMounted) return true;
+          const message =
+            err?.message ||
+            "Weighing scale not connected. Paired weighing scale is not available or gave no response.";
+          setIsScaleConnected(false);
+          setScaleConnectionError(message);
+          errorToast(message);
+        } finally {
+          if (isMounted) setIsScaleBusy(false);
+        }
+        return true;
+      } catch {
         if (isMounted) setScaleMatchStatus("incompatible");
-      });
+        return false;
+      }
+    };
 
-  const storedAnalyzerConfig = getStoredSerialAnalyzerConfig();
-  const effectiveSelectedAnalyzer =
-    dbSelectedAnalyzer || storedAnalyzerConfig?.selectedAnalyzer || "";
-  const effectiveAnalyzerSettings = selectedAnalyzerSettings
-    ? analyzerSettingsSummary
-    : storedAnalyzerConfig || analyzerSettingsSummary;
-  const shouldAutoConnectAnalyzer =
-    typeof dbAnalyzerAutoConnect === "boolean"
-      ? dbAnalyzerAutoConnect
-      : storedAnalyzerConfig?.autoConnect === true;
+    const connectAnalyzerStep = async (hasPriorHandshake) => {
+      if (!shouldAutoConnectAnalyzer || isSerialAnalyzerConnected()) {
+        return false;
+      }
 
-  if (typeof dbAnalyzerAutoConnect === "boolean") {
-    setSerialAnalyzerAutoConnect(dbAnalyzerAutoConnect);
-  }
+      await settleBluetoothRadio(hasPriorHandshake);
+      if (!isMounted) return false;
 
-  setAnalyzerConnectionError("");
-  if (shouldAutoConnectAnalyzer && !isSerialAnalyzerConnected()) {
-    setIsAnalyzerBusy(true);
-    autoConnectSerialAnalyzer(undefined, undefined, {
-      autoConnect: true,
-      selectedAnalyzer: effectiveSelectedAnalyzer,
-      serialSettings: effectiveAnalyzerSettings,
-    })
-      .then((result) => {
-        if (!isMounted) return;
+      setIsAnalyzerBusy(true);
+      try {
+        const result = await autoConnectSerialAnalyzer(undefined, undefined, {
+          autoConnect: true,
+          selectedAnalyzer: effectiveSelectedAnalyzer,
+          serialSettings: effectiveAnalyzerSettings,
+          timeoutMs: 12000,
+        });
+        if (!isMounted) return true;
         if (result?.connected) {
           setIsAnalyzerConnected(true);
           setAnalyzerConnectionError("");
@@ -630,20 +596,127 @@ export default function MilkEntryPage() {
           setAnalyzerConnectionError(message);
           errorToast(message);
         }
-      })
-      .catch((err) => {
-        if (!isMounted) return;
+      } catch (err) {
+        if (!isMounted) return true;
         const message =
           err?.message ||
           "Milk analyzer not connected. Paired milk analyzer is not available or gave no response.";
         setIsAnalyzerConnected(false);
         setAnalyzerConnectionError(message);
         errorToast(message);
-      })
-      .finally(() => {
+      } finally {
         if (isMounted) setIsAnalyzerBusy(false);
-      });
-  }
+      }
+      return true;
+    };
+
+    const connectPrinterStep = async (hasPriorHandshake) => {
+      if (!effectivePrinterTarget) {
+        setPrinterMatchStatus("no_printer_selected");
+        return;
+      }
+      if (!isBluetoothPrinterSupported()) {
+        setPrinterMatchStatus("unsupported");
+        return;
+      }
+
+      try {
+        const compatibility = await getSavedPrinterCompatibility(
+          effectivePrinterTarget,
+        );
+        if (!isMounted) return;
+        if (!compatibility.compatible) {
+          const nextPrinterStatus =
+            compatibility.reason === "no_printer_selected"
+              ? "no_printer_selected"
+              : compatibility.reason === "unsupported"
+                ? "unsupported"
+                : "not_paired";
+          setPrinterMatchStatus(nextPrinterStatus);
+          if (nextPrinterStatus === "not_paired") {
+            const msg = `Saved printer "${effectivePrinterTarget.name}" is not paired with Bluetooth. Please pair your Bluetooth printer first.`;
+            setPrinterConnectionError(msg);
+            const printerAlertKey = `${deviceCode}:${effectivePrinterTarget.id || effectivePrinterTarget.name}`;
+            if (notifiedPrinterPairingKeyRef.current !== printerAlertKey) {
+              notifiedPrinterPairingKeyRef.current = printerAlertKey;
+              errorToast(msg);
+            }
+          } else if (
+            nextPrinterStatus === "unsupported" &&
+            shouldPrinterAutoConnect
+          ) {
+            setPrinterConnectionError(
+              `Saved printer "${effectivePrinterTarget.name}" cannot auto-connect after reload unless Chrome Experimental Web Platform features (chrome://flags/#enable-experimental-web-platform-features) are enabled. Click Connect Printer (${effectivePrinterTarget.name}) to connect.`,
+            );
+          }
+          return;
+        }
+
+        notifiedPrinterPairingKeyRef.current = "";
+        setPrinterMatchStatus("compatible");
+        if (
+          !shouldPrinterAutoConnect ||
+          getBluetoothPrinterState().connected
+        ) {
+          return;
+        }
+
+        await settleBluetoothRadio(
+          hasPriorHandshake,
+          BLUETOOTH_GATT_SETTLE_MS,
+        );
+        if (!isMounted) return;
+
+        setIsPrinterBusy(true);
+        try {
+          const result = await autoConnectBluetoothPrinter({
+            selectedPrinter: effectivePrinterTarget.name,
+            deviceId: effectivePrinterTarget.id,
+            serviceUuid: effectivePrinterTarget.serviceUuid,
+            transport: effectivePrinterTarget.transport,
+            autoConnect: true,
+            timeoutMs: 8000,
+          });
+          if (!isMounted) return;
+          if (result?.connected) {
+            setPrinterConnectionError("");
+            setPrinterState(getBluetoothPrinterState());
+            if (!result.alreadyConnected) {
+              successToast(
+                `${result.name || effectivePrinterTarget.name} connected automatically.`,
+              );
+            }
+          } else {
+            const msg = `Bluetooth printer "${effectivePrinterTarget.name}" is not available or gave no response.`;
+            setPrinterConnectionError(msg);
+            errorToast(msg);
+          }
+        } catch (err) {
+          if (!isMounted) return;
+          const msg =
+            err?.message ||
+            `Bluetooth printer "${effectivePrinterTarget.name}" is not available or gave no response.`;
+          setPrinterConnectionError(msg);
+          errorToast(msg);
+        } finally {
+          if (isMounted) setIsPrinterBusy(false);
+        }
+      } catch {
+        if (isMounted) setPrinterMatchStatus("not_paired");
+      }
+    };
+
+    // Connect paired Bluetooth peripherals one at a time so RFCOMM/GATT handshakes never contend on the same radio.
+    const runHardwareAutoConnect = async () => {
+      let hasActiveHandshake = await connectScaleStep();
+      if (!isMounted) return;
+      const analyzerAttempted = await connectAnalyzerStep(hasActiveHandshake);
+      if (!isMounted) return;
+      hasActiveHandshake = hasActiveHandshake || analyzerAttempted;
+      await connectPrinterStep(hasActiveHandshake);
+    };
+
+    runHardwareAutoConnect();
 
     return () => {
       isMounted = false;
@@ -1456,6 +1529,7 @@ export default function MilkEntryPage() {
         : targetPrinter?.autoConnect;
 
     setIsPrinterBusy(true);
+    setPrinterConnectionError("");
     try {
       const name = await connectBluetoothPrinter(
         targetPrinter
@@ -1479,9 +1553,12 @@ export default function MilkEntryPage() {
             },
       );
       setPrinterMatchStatus("compatible");
+      setPrinterConnectionError("");
       successToast(`Printer connected: ${name}`);
     } catch (err) {
-      errorToast(err.message || "Could not connect to Bluetooth printer");
+      const msg = err.message || "Could not connect to Bluetooth printer";
+      setPrinterConnectionError(msg);
+      errorToast(msg);
     } finally {
       setIsPrinterBusy(false);
     }
@@ -1489,6 +1566,7 @@ export default function MilkEntryPage() {
 
   const handleDisconnectPrinter = async () => {
     setIsPrinterBusy(true);
+    setPrinterConnectionError("");
     try {
       await disconnectBluetoothPrinter();
       successToast("Bluetooth printer disconnected");
@@ -1530,6 +1608,7 @@ export default function MilkEntryPage() {
     printerPrintLockRef.current = true;
     lastPrintRef.current = { key: printKey, at: now };
     setIsPrinterBusy(true);
+    setPrinterConnectionError("");
     try {
       let activePrinterState = getBluetoothPrinterState();
       if (onlyIfConnected && !activePrinterState.connected) {
@@ -1924,11 +2003,42 @@ export default function MilkEntryPage() {
                       ? "Connecting..."
                       : printerState.status === "reconnecting"
                         ? "Auto-connecting..."
-                        : "Connect Printer"}
+                        : savedPrinterLabel
+                          ? `Connect Printer (${savedPrinterLabel})`
+                          : "Connect Printer"}
                   </Button>
                 ))}
             </div>
           </div>
+          {isBluetoothPrinterSupported() &&
+            !printerState.connected &&
+            printerConnectionError && (
+              <Alert
+                variant="danger"
+                className="collection-connect-alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+              >
+                <span className="fw-semibold">{printerConnectionError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline-danger"
+                  className="py-1 px-3 fw-semibold"
+                  disabled={
+                    isPrinterBusy || printerState.status === "reconnecting"
+                  }
+                  onClick={() =>
+                    handleConnectPrinter(
+                      savedPrinterTarget,
+                      Boolean(
+                        savedPrinterLabel && printerMatchStatus === "not_paired",
+                      ),
+                    )
+                  }
+                >
+                  Retry Printer
+                </Button>
+              </Alert>
+            )}
           {isBluetoothPrinterSupported() &&
             !printerState.connected &&
             printerState.storedDevices

@@ -637,4 +637,79 @@ describe("Bluetooth device storage and auto-connect", () => {
     });
     expect(navigator.bluetooth.requestDevice).toHaveBeenCalledTimes(1);
   });
+
+  test("connectBluetoothPrinter automatically feeds paper once on connect and skips when already connected", async () => {
+    const printer = createMockBluetoothDevice({
+      id: "printer-feed-manual",
+      name: "AMIGOS412",
+      serviceUuid: 0xffe0,
+    });
+    navigator.bluetooth = {
+      requestDevice: jest.fn().mockResolvedValue(printer),
+      getDevices: jest.fn().mockResolvedValue([printer]),
+    };
+
+    await connectBluetoothPrinter();
+
+    expect(printer.characteristic.writeValue).toHaveBeenCalledTimes(1);
+    const feedText = String.fromCharCode(
+      ...printer.characteristic.writeValue.mock.calls[0][0],
+    );
+    expect(feedText).toBe("\x1B@\n\n");
+
+    await connectBluetoothPrinter({
+      deviceId: "printer-feed-manual",
+      deviceName: "AMIGOS412",
+    });
+    expect(printer.characteristic.writeValue).toHaveBeenCalledTimes(1);
+  });
+
+  test("autoConnectBluetoothPrinter automatically feeds paper once on auto-connect", async () => {
+    const printer = createMockBluetoothDevice({
+      id: "printer-feed-auto",
+      name: "AMIGOS412",
+      serviceUuid: 0xffe0,
+    });
+    navigator.bluetooth = {
+      requestDevice: jest.fn().mockResolvedValue(printer),
+      getDevices: jest.fn().mockResolvedValue([printer]),
+    };
+
+    await connectBluetoothPrinter();
+    await disconnectBluetoothPrinter();
+    printer.characteristic.writeValue.mockClear();
+
+    const result = await autoConnectBluetoothPrinter({
+      selectedPrinter: "AMIGOS412",
+      deviceId: "printer-feed-auto",
+      serviceUuid: 0xffe0,
+      autoConnect: true,
+    });
+
+    expect(result).toMatchObject({ connected: true, alreadyConnected: false });
+    expect(printer.characteristic.writeValue).toHaveBeenCalledTimes(1);
+    const feedText = String.fromCharCode(
+      ...printer.characteristic.writeValue.mock.calls[0][0],
+    );
+    expect(feedText).toBe("\x1B@\n\n");
+  });
+
+  test("connectBluetoothPrinter remains connected even if initial paper feed write fails", async () => {
+    const printer = createMockBluetoothDevice({
+      id: "printer-feed-err",
+      name: "AMIGOS412",
+      serviceUuid: 0xffe0,
+    });
+    printer.characteristic.writeValue.mockRejectedValueOnce(
+      new Error("Characteristic write rejected"),
+    );
+    navigator.bluetooth = {
+      requestDevice: jest.fn().mockResolvedValue(printer),
+      getDevices: jest.fn().mockResolvedValue([printer]),
+    };
+
+    const name = await connectBluetoothPrinter();
+    expect(name).toBe("AMIGOS412");
+    expect(getBluetoothPrinterState().connected).toBe(true);
+  });
 });

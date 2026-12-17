@@ -7,7 +7,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useEffect } from 'react';
 import { clearUserInfo } from '../../../modules/authentication/store/userInfoSlice';
 import { AppConstants, clearLocalStorage, getItemFromLocalStorage } from '../../utils/localStorage';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useLogoutMutation } from '../../../modules/authentication/store/authenticateEndPoints';
 import { disconnectAllBluetoothDevices } from '../../utils/hardwareCleanup';
 
@@ -43,7 +43,7 @@ const Header = () => {
         <div className="mainHeader text-white">
             <div className="h-100 appNav d-flex justify-content-between w-100">
                 <div className="d-flex appbrand align-items-center">
-                    <a href='/'>
+                    <Link to='/'>
                         <img
                             src={brandLogo}
                             height={42}
@@ -51,7 +51,7 @@ const Header = () => {
                             style={{ width: "auto", borderRadius: 0 }}
                         />
 
-                    </a>
+                    </Link>
                     <p className="brand m-0 px-2">Smartek</p>
                 </div>
 

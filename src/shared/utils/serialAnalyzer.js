@@ -7,6 +7,7 @@ import {
   BLUETOOTH_SPP_UUID,
   getPortComPort,
   isPortUsedByScale,
+  isSerialScaleConnected,
   normalizeComPortValue,
 } from "./serialScale";
 
@@ -210,6 +211,16 @@ const closePortSilently = async (port) => {
   }
 };
 
+const TRANSIENT_OPEN_RETRY_DELAYS_MS = [600, 700, 900, 1100, 1300];
+const NON_RETRYABLE_OPEN_ERRORS = new Set([
+  "NotFoundError",
+  "NotAllowedError",
+  "SecurityError",
+]);
+
+const isRetryableSerialOpenError = (error) =>
+  !NON_RETRYABLE_OPEN_ERRORS.has(error?.name);
+
 const openPortWithTimeout = async (
   port,
   serialSettings,
@@ -219,6 +230,7 @@ const openPortWithTimeout = async (
     Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
       ? Number(timeoutMs)
       : DEFAULT_CONNECT_TIMEOUT_MS;
+  const startedAt = Date.now();
   // Web Serial API only accepts 1 or 2 for stopBits.
   const webSerialOptions = {
     baudRate: serialSettings.baudRate,
@@ -241,30 +253,57 @@ const openPortWithTimeout = async (
     }
   };
 
-  const openPromise = Promise.resolve()
-    .then(() => port.open(webSerialOptions))
-    .then(
-      () => validateOpenedPort(),
-      async (openError) => {
-        const isAlreadyOpen =
-          openError?.name === "InvalidStateError" ||
-          /already open/i.test(String(openError?.message || ""));
-        if (!isAlreadyOpen || timedOut) {
-          throw openError;
-        }
-        await closePortSilently(port);
-        if (timedOut) return;
+  const attemptOpenWithRetries = async () => {
+    for (let retryIndex = 0; ; retryIndex += 1) {
+      try {
         await port.open(webSerialOptions);
         await validateOpenedPort();
-      },
-    )
-    .catch((error) => {
-      if (timedOut) return;
-      if (error?.message?.startsWith("Milk analyzer not connected")) {
-        throw error;
+        return;
+      } catch (openError) {
+        if (timedOut || !isRetryableSerialOpenError(openError)) {
+          throw openError;
+        }
+
+        const message = String(openError?.message || "");
+        const isAlreadyOpen =
+          openError?.name === "InvalidStateError" || /already open/i.test(message);
+        if (
+          (isAlreadyOpen && retryIndex >= 1) ||
+          retryIndex >= TRANSIENT_OPEN_RETRY_DELAYS_MS.length
+        ) {
+          throw openError;
+        }
+        const delayMs = isAlreadyOpen
+          ? 0
+          : TRANSIENT_OPEN_RETRY_DELAYS_MS[retryIndex];
+
+        const remainingMs = effectiveTimeoutMs - (Date.now() - startedAt);
+        if (!isAlreadyOpen && remainingMs <= delayMs + 100) {
+          throw openError;
+        }
+
+        await closePortSilently(port);
+        if (timedOut) return;
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          if (timedOut) return;
+        }
       }
-      throw new Error(ANALYZER_NOT_CONNECTED_MESSAGE);
-    });
+    }
+  };
+
+  const openPromise = attemptOpenWithRetries().catch((error) => {
+    if (timedOut) return;
+    console.warn(
+      "[MilkAnalyzer] Failed to open serial port:",
+      error?.name || "Error",
+      error?.message || error,
+    );
+    if (error?.message?.startsWith("Milk analyzer not connected")) {
+      throw error;
+    }
+    throw new Error(ANALYZER_NOT_CONNECTED_MESSAGE);
+  });
 
   const timeoutPromise = new Promise((_, reject) => {
     timerId = setTimeout(() => {
@@ -322,7 +361,11 @@ const getExcludedAnalyzerPortIndices = (config) => {
     });
   }
   const scaleConfig = getItemFromLocalStorage(AppConstants.serialScale);
-  if (Number.isInteger(scaleConfig?.portIndex) && scaleConfig.portIndex >= 0) {
+  if (
+    !isSerialScaleConnected() &&
+    Number.isInteger(scaleConfig?.portIndex) &&
+    scaleConfig.portIndex >= 0
+  ) {
     excluded.add(scaleConfig.portIndex);
   }
   if (Number.isInteger(config?.portIndex) && config.portIndex !== scaleConfig?.portIndex) {
@@ -331,23 +374,36 @@ const getExcludedAnalyzerPortIndices = (config) => {
   return Array.from(excluded);
 };
 
-const resolvePermittedAnalyzerPort = async (config) => {
+const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "") => {
   if (typeof navigator.serial?.getPorts !== "function") {
-    return pairedAnalyzerPort;
+    return pairedAnalyzerPort ? [pairedAnalyzerPort] : [];
   }
 
   const permittedPorts = await navigator.serial.getPorts();
   if (!Array.isArray(permittedPorts) || permittedPorts.length === 0) {
-    return null;
+    return [];
   }
 
   const excludedIndices = getExcludedAnalyzerPortIndices(config);
   const candidatePorts = permittedPorts.filter(
     (port, idx) => !excludedIndices.includes(idx) && !isPortUsedByScale(port)
   );
+  const prioritized = [];
+  const pushUnique = (port) => {
+    if (port && !prioritized.includes(port)) {
+      prioritized.push(port);
+    }
+  };
 
   if (pairedAnalyzerPort && candidatePorts.includes(pairedAnalyzerPort)) {
-    return pairedAnalyzerPort;
+    pushUnique(pairedAnalyzerPort);
+  }
+
+  const normalizedSelected = normalizeComPortValue(selectedAnalyzer);
+  if (/^COM\d+$/i.test(normalizedSelected)) {
+    candidatePorts
+      .filter((port) => getPortComPort(port) === normalizedSelected)
+      .forEach(pushUnique);
   }
 
   if (
@@ -360,27 +416,37 @@ const resolvePermittedAnalyzerPort = async (config) => {
       candidatePorts.includes(indexedPort) &&
       portMatchesAnalyzerConfig(indexedPort, config)
     ) {
-      return indexedPort;
+      pushUnique(indexedPort);
     }
   }
 
   const matches = config
     ? candidatePorts.filter((port) => portMatchesAnalyzerConfig(port, config))
     : [];
+  matches.forEach(pushUnique);
 
-  if (matches.length === 1) return matches[0];
-  if (matches.length > 1) return matches[0];
   if (
+    prioritized.length === 0 &&
     matches.length === 0 &&
     !config?.bluetoothServiceClassId &&
     config?.vendorId === null &&
     config?.productId === null &&
     candidatePorts.length === 1
   ) {
-    return candidatePorts[0];
+    pushUnique(candidatePorts[0]);
   }
-  if (!config && candidatePorts.length === 1) return candidatePorts[0];
-  return null;
+  if (prioritized.length === 0 && !config && candidatePorts.length === 1) {
+    pushUnique(candidatePorts[0]);
+  }
+  return prioritized;
+};
+
+const resolvePermittedAnalyzerPort = async (config, selectedAnalyzer = "") => {
+  const candidates = await resolvePermittedAnalyzerCandidates(
+    config,
+    selectedAnalyzer,
+  );
+  return candidates[0] || null;
 };
 
 export const pairBluetoothSerialAnalyzer = async (options = {}) => {
@@ -587,29 +653,57 @@ export const autoConnectSerialAnalyzer = async (
   if (autoConnectPromise) return autoConnectPromise;
 
   autoConnectPromise = (async () => {
-    const port = await resolvePermittedAnalyzerPort(storedConfig);
-    if (!port) return null;
+    const candidatePorts = await resolvePermittedAnalyzerCandidates(
+      storedConfig,
+      options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+    );
+    if (candidatePorts.length === 0) return null;
 
     const serialSettings = normalizeSerialAnalyzerSettings(
       options?.serialSettings || options || storedConfig || {}
     );
+    const totalTimeoutMs =
+      Number.isFinite(Number(options?.timeoutMs)) && Number(options.timeoutMs) > 0
+        ? Number(options.timeoutMs)
+        : DEFAULT_CONNECT_TIMEOUT_MS;
+    const perCandidateTimeoutMs =
+      candidatePorts.length > 1
+        ? Math.max(2500, Math.floor(totalTimeoutMs / candidatePorts.length))
+        : totalTimeoutMs;
+    let openedPort = null;
+    let lastOpenError = null;
+    for (const candidatePort of candidatePorts) {
+      try {
+        await openPortWithTimeout(
+          candidatePort,
+          serialSettings,
+          perCandidateTimeoutMs,
+        );
+        openedPort = candidatePort;
+        break;
+      } catch (err) {
+        lastOpenError = err;
+      }
+    }
+    if (!openedPort) {
+      throw lastOpenError || new Error(ANALYZER_NOT_CONNECTED_MESSAGE);
+    }
+
     let resolvedPortIndex = null;
     try {
       const permittedPorts = await navigator.serial.getPorts();
       if (Array.isArray(permittedPorts)) {
-        const idx = permittedPorts.indexOf(port);
+        const idx = permittedPorts.indexOf(openedPort);
         if (idx >= 0) resolvedPortIndex = idx;
       }
     } catch (_) {
       // Optional portIndex lookup.
     }
 
-    await openPortWithTimeout(port, serialSettings, options?.timeoutMs);
-
-    analyzerPort = port;
-    pairedAnalyzerPort = port;
+    analyzerPort = openedPort;
+    pairedAnalyzerPort = openedPort;
     disconnectRequested = false;
-    saveSerialAnalyzerConfig(port, serialSettings, {
+    saveSerialAnalyzerConfig(openedPort, serialSettings, {
       selectedAnalyzer:
         typeof options?.selectedAnalyzer === "string" &&
         options.selectedAnalyzer.trim()
@@ -619,7 +713,7 @@ export const autoConnectSerialAnalyzer = async (
       autoConnect: true,
     });
     notifyAnalyzerListeners({ connected: true });
-    startAnalyzerReadLoop(port, onData, onError);
+    startAnalyzerReadLoop(openedPort, onData, onError);
 
     return {
       connected: true,
@@ -661,7 +755,10 @@ export const connectSerialAnalyzer = async (
 
   let port = options?.forcePicker
     ? null
-    : await resolvePermittedAnalyzerPort(storedConfig);
+    : await resolvePermittedAnalyzerPort(
+        storedConfig,
+        options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+      );
 
   if (!port) {
     port = await requestSerialAnalyzerPort();
@@ -711,8 +808,8 @@ export const disconnectSerialAnalyzer = async () => {
   disconnectRequested = true;
   disconnectPromise = (async () => {
     try {
-      if (analyzerReader) await analyzerReader.cancel();
-      if (analyzerReadTask) await analyzerReadTask;
+      if (analyzerReader) await analyzerReader.cancel().catch(() => {});
+      if (analyzerReadTask) await analyzerReadTask.catch(() => {});
       await closePortSilently(port);
     } finally {
       analyzerReader = null;

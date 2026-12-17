@@ -2,6 +2,7 @@ import { AppConstants, clearLocalStorage, getItemFromLocalStorage } from "../loc
 import { BLUETOOTH_SPP_UUID } from "../serialScale";
 import {
   ANALYZER_FRAME_LENGTH,
+  autoConnectSerialAnalyzer,
   connectSerialAnalyzer,
   disconnectSerialAnalyzer,
   extractAnalyzerFrames,
@@ -219,5 +220,125 @@ describe("milk analyzer Bluetooth serial reader", () => {
     expect(secondPaired.analyzerName).toBe("COM Port");
     expect(secondPaired.analyzerName).not.toBe("LactoScan-BT");
     expect(secondPaired.analyzerName).not.toBe("HC-05");
+  });
+
+  test("autoConnectSerialAnalyzer retries transient NetworkError after reload and connects cleanly", async () => {
+    const netError = new Error("Failed to open serial port.");
+    netError.name = "NetworkError";
+
+    let finishRead;
+    const analyzerPort = {
+      name: "Standard Serial over Bluetooth link (COM6)",
+      open: jest
+        .fn()
+        .mockRejectedValueOnce(netError)
+        .mockResolvedValueOnce(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(
+            () =>
+              new Promise((resolve) => {
+                finishRead = resolve;
+              })
+          ),
+          cancel: jest.fn(async () => finishRead?.({ done: true })),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+
+    await pairBluetoothSerialAnalyzer({ autoConnect: true });
+    analyzerPort.open.mockClear();
+    analyzerPort.open
+      .mockRejectedValueOnce(netError)
+      .mockResolvedValueOnce(undefined);
+
+    let reloadedModule;
+    jest.isolateModules(() => {
+      reloadedModule = require("../serialAnalyzer");
+    });
+
+    const result = await reloadedModule.autoConnectSerialAnalyzer(
+      undefined,
+      undefined,
+      { autoConnect: true, selectedAnalyzer: "COM6" }
+    );
+
+    expect(result).toMatchObject({ connected: true, alreadyConnected: false });
+    expect(analyzerPort.open).toHaveBeenCalledTimes(2);
+
+    await reloadedModule.disconnectSerialAnalyzer();
+  });
+
+  test("autoConnectSerialAnalyzer selects matching COM port when multiple SPP ports exist after reload", async () => {
+    let finishRead;
+    const unrelatedSppPort = {
+      name: "Standard Serial over Bluetooth link (COM9)",
+      open: jest.fn().mockRejectedValue(new Error("Port offline")),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+    };
+    const analyzerPort = {
+      name: "Standard Serial over Bluetooth link (COM6)",
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(
+            () =>
+              new Promise((resolve) => {
+                finishRead = resolve;
+              })
+          ),
+          cancel: jest.fn(async () => finishRead?.({ done: true })),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(analyzerPort),
+      getPorts: jest.fn().mockResolvedValue([analyzerPort]),
+    };
+
+    await pairBluetoothSerialAnalyzer({ autoConnect: true });
+
+    // Simulate reload where an extra SPP port appears ahead of the analyzer port.
+    navigator.serial = {
+      requestPort: jest.fn(),
+      getPorts: jest.fn().mockResolvedValue([unrelatedSppPort, analyzerPort]),
+    };
+
+    let reloadedModule;
+    jest.isolateModules(() => {
+      reloadedModule = require("../serialAnalyzer");
+    });
+
+    const result = await reloadedModule.autoConnectSerialAnalyzer(
+      undefined,
+      undefined,
+      { autoConnect: true, selectedAnalyzer: "COM6" }
+    );
+
+    expect(result).toMatchObject({ connected: true, alreadyConnected: false });
+    expect(analyzerPort.open).toHaveBeenCalledTimes(1);
+    expect(unrelatedSppPort.open).not.toHaveBeenCalled();
+
+    await reloadedModule.disconnectSerialAnalyzer();
+    expect(autoConnectSerialAnalyzer).toBeDefined();
   });
 });
