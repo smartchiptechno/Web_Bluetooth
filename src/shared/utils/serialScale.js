@@ -366,11 +366,49 @@ const portMatchesSerialConfig = (port, config) => {
   );
 };
 
+export const portDeviceNameMatches = (portName, targetName) => {
+  const p = normalizeSerialDeviceName(portName).toLowerCase();
+  const t = normalizeSerialDeviceName(targetName).toLowerCase();
+  if (!p || !t) return false;
+  if (p === t) return true;
+  if (/^com\d+$/i.test(t) && p.includes(`(${t})`)) return true;
+  if (/^com\d+$/i.test(p) && t.includes(`(${p})`)) return true;
+  return false;
+};
+
 const findMatchingSerialPorts = (permittedPorts, config) => {
   const excludedIndices = getExcludedSppPortIndices(config);
-  const candidatePorts = permittedPorts.filter(
-    (_, index) => !excludedIndices.includes(index),
+  const analyzerConfig = getItemFromLocalStorage(AppConstants.serialAnalyzer);
+  const normalizedScaleName = normalizeSerialDeviceName(
+    config?.scaleName || "",
   );
+  const normalizedAnalyzerName = normalizeSerialDeviceName(
+    analyzerConfig?.selectedAnalyzer || "",
+  );
+  const hasAnalyzerConfigured = Boolean(
+    normalizedAnalyzerName ||
+      Number.isInteger(analyzerConfig?.portIndex) ||
+      analyzerConfig?.bluetoothServiceClassId ||
+      Number.isInteger(analyzerConfig?.vendorId) ||
+      Number.isInteger(analyzerConfig?.productId),
+  );
+  const candidatePorts = permittedPorts.filter((port, index) => {
+    if (excludedIndices.includes(index)) {
+      return false;
+    }
+    const portDeviceName = getPortDeviceName(port);
+    if (portDeviceName && portDeviceNameMatches(portDeviceName, normalizedAnalyzerName)) {
+      return false;
+    }
+    if (
+      normalizedScaleName &&
+      portDeviceName &&
+      !portDeviceNameMatches(portDeviceName, normalizedScaleName)
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   if (
     pairedScalePort &&
@@ -380,10 +418,20 @@ const findMatchingSerialPorts = (permittedPorts, config) => {
     return [pairedScalePort];
   }
 
+  if (normalizedScaleName) {
+    const namedMatches = candidatePorts.filter((port) =>
+      portDeviceNameMatches(getPortDeviceName(port), normalizedScaleName),
+    );
+    if (namedMatches.length > 0) {
+      return namedMatches;
+    }
+  }
+
   if (
     Number.isInteger(config?.portIndex) &&
     config.portIndex >= 0 &&
-    config.portIndex < permittedPorts.length
+    config.portIndex < permittedPorts.length &&
+    (!hasAnalyzerConfigured || config.portIndex !== analyzerConfig?.portIndex)
   ) {
     const indexedPort = permittedPorts[config.portIndex];
     if (
@@ -394,12 +442,40 @@ const findMatchingSerialPorts = (permittedPorts, config) => {
     }
   }
 
+  const hasSpecificUsbIds =
+    Number.isInteger(config?.vendorId) || Number.isInteger(config?.productId);
+  const isGenericSppConfig = Boolean(
+    config?.bluetoothServiceClassId &&
+      config.bluetoothServiceClassId.toLowerCase() === BLUETOOTH_SPP_UUID &&
+      !hasSpecificUsbIds,
+  );
+  const isUnidentifiedConfig = Boolean(
+    config &&
+      !config.bluetoothServiceClassId &&
+      config.vendorId === null &&
+      config.productId === null,
+  );
+  const analyzerExcludedByIndex =
+    Number.isInteger(analyzerConfig?.portIndex) &&
+    analyzerConfig.portIndex >= 0 &&
+    analyzerConfig.portIndex < permittedPorts.length &&
+    excludedIndices.includes(analyzerConfig.portIndex);
+  if (
+    (isGenericSppConfig || isUnidentifiedConfig) &&
+    (candidatePorts.length > 1 ||
+      (hasAnalyzerConfigured && !analyzerExcludedByIndex))
+  ) {
+    return [];
+  }
+
   const matches = candidatePorts.filter((port) =>
     portMatchesSerialConfig(port, config),
   );
 
   if (
     matches.length === 0 &&
+    !hasAnalyzerConfigured &&
+    candidatePorts.length === 1 &&
     config.vendorId === null &&
     config.productId === null &&
     !config.bluetoothServiceClassId

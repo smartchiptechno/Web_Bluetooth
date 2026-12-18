@@ -2558,4 +2558,58 @@ describe("Weighing scale settings DB persistence", () => {
     else delete global.TextDecoder;
     delete navigator.serial;
   });
+
+  test("CollectionPage refuses to auto-connect EKO Ultra analyzer onto the weighing scale SPP port", async () => {
+    const scaleSppPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: "00001101-0000-1000-8000-00805f9b34fb",
+      })),
+    };
+
+    navigator.serial = {
+      requestPort: jest.fn(),
+      getPorts: jest.fn().mockResolvedValue([scaleSppPort]),
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        analyzer: "U",
+      },
+      weighingScaleSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        autoTare: true,
+        tareCommand: "T",
+        accuracy: 100,
+        selectedScale: "Scale-BT",
+        autoConnect: false,
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "EKO-BT",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await waitFor(() => {
+      expect(mockErrorToast).toHaveBeenCalledWith(
+        'Saved milk analyzer "EKO-BT" is not paired with Bluetooth. Please pair your milk analyzer first.',
+      );
+    });
+    expect(scaleSppPort.open).not.toHaveBeenCalled();
+
+    unmount();
+    delete navigator.serial;
+  });
 });

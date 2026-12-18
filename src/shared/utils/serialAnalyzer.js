@@ -7,8 +7,8 @@ import {
   BLUETOOTH_SPP_UUID,
   getPortDeviceName,
   isPortUsedByScale,
-  isSerialScaleConnected,
   normalizeSerialDeviceName,
+  portDeviceNameMatches,
 } from "./serialScale";
 
 const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
@@ -408,7 +408,34 @@ const portMatchesAnalyzerConfig = (port, config) => {
   );
 };
 
-const getExcludedAnalyzerPortIndices = (config) => {
+const getScaleConfigSnapshot = (options = {}) => {
+  const scaleConfig = getItemFromLocalStorage(AppConstants.serialScale);
+  const scaleSettings = getItemFromLocalStorage(AppConstants.serialScaleSettings);
+  const optionSelectedScale =
+    typeof options === "object" && options !== null
+      ? options.selectedScale || ""
+      : "";
+  const normalizedSelectedScale = normalizeSerialDeviceName(
+    optionSelectedScale ||
+      scaleConfig?.scaleName ||
+      scaleSettings?.selectedScale ||
+      "",
+  );
+  const hasScaleConfigured = Boolean(
+    normalizedSelectedScale ||
+      Number.isInteger(scaleConfig?.portIndex) ||
+      scaleConfig?.bluetoothServiceClassId ||
+      Number.isInteger(scaleConfig?.vendorId) ||
+      Number.isInteger(scaleConfig?.productId),
+  );
+  return {
+    scaleConfig,
+    normalizedSelectedScale,
+    hasScaleConfigured,
+  };
+};
+
+const getExcludedAnalyzerPortIndices = (config, options = {}) => {
   const excluded = new Set();
   const storedDevices = getItemFromLocalStorage(AppConstants.bluetoothDevices);
   if (Array.isArray(storedDevices)) {
@@ -423,21 +450,20 @@ const getExcludedAnalyzerPortIndices = (config) => {
       }
     });
   }
-  const scaleConfig = getItemFromLocalStorage(AppConstants.serialScale);
-  if (
-    !isSerialScaleConnected() &&
-    Number.isInteger(scaleConfig?.portIndex) &&
-    scaleConfig.portIndex >= 0
-  ) {
+  const { scaleConfig } = getScaleConfigSnapshot(options);
+  if (Number.isInteger(scaleConfig?.portIndex) && scaleConfig.portIndex >= 0) {
     excluded.add(scaleConfig.portIndex);
   }
-  if (Number.isInteger(config?.portIndex) && config.portIndex !== scaleConfig?.portIndex) {
+  if (
+    Number.isInteger(config?.portIndex) &&
+    config.portIndex !== scaleConfig?.portIndex
+  ) {
     excluded.delete(config.portIndex);
   }
   return Array.from(excluded);
 };
 
-const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "") => {
+const resolvePermittedAnalyzerCandidates = async (config, options = {}) => {
   if (typeof navigator.serial?.getPorts !== "function") {
     return pairedAnalyzerPort ? [pairedAnalyzerPort] : [];
   }
@@ -447,10 +473,35 @@ const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "")
     return [];
   }
 
-  const excludedIndices = getExcludedAnalyzerPortIndices(config);
-  const candidatePorts = permittedPorts.filter(
-    (port, idx) => !excludedIndices.includes(idx) && !isPortUsedByScale(port)
-  );
+  const selectedAnalyzer =
+    typeof options === "string"
+      ? options
+      : options?.selectedAnalyzer || "";
+  const { scaleConfig, normalizedSelectedScale, hasScaleConfigured } =
+    getScaleConfigSnapshot(options);
+  const normalizedSelected = normalizeSerialDeviceName(selectedAnalyzer);
+  const excludedIndices = getExcludedAnalyzerPortIndices(config, options);
+  const candidatePorts = permittedPorts.filter((port, idx) => {
+    if (excludedIndices.includes(idx) || isPortUsedByScale(port)) {
+      return false;
+    }
+    const portDeviceName = getPortDeviceName(port);
+    if (portDeviceName && portDeviceNameMatches(portDeviceName, normalizedSelectedScale)) {
+      return false;
+    }
+    const configAnalyzerName = normalizeSerialDeviceName(
+      config?.selectedAnalyzer || "",
+    );
+    if (
+      portDeviceName &&
+      (normalizedSelected || configAnalyzerName) &&
+      !portDeviceNameMatches(portDeviceName, normalizedSelected) &&
+      !portDeviceNameMatches(portDeviceName, configAnalyzerName)
+    ) {
+      return false;
+    }
+    return true;
+  });
   const prioritized = [];
   const pushUnique = (port) => {
     if (port && !prioritized.includes(port)) {
@@ -462,22 +513,21 @@ const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "")
     pushUnique(pairedAnalyzerPort);
   }
 
-  const normalizedSelected = normalizeSerialDeviceName(selectedAnalyzer);
   if (normalizedSelected) {
     candidatePorts
-      .filter(
-        (port) =>
-          getPortDeviceName(port).toLowerCase() ===
-          normalizedSelected.toLowerCase(),
+      .filter((port) =>
+        portDeviceNameMatches(getPortDeviceName(port), normalizedSelected),
       )
       .forEach(pushUnique);
   }
 
-  if (
+  const canUseConfiguredPortIndex =
     Number.isInteger(config?.portIndex) &&
     config.portIndex >= 0 &&
-    config.portIndex < permittedPorts.length
-  ) {
+    config.portIndex < permittedPorts.length &&
+    (!hasScaleConfigured || config.portIndex !== scaleConfig?.portIndex);
+
+  if (canUseConfiguredPortIndex) {
     const indexedPort = permittedPorts[config.portIndex];
     if (
       candidatePorts.includes(indexedPort) &&
@@ -487,32 +537,42 @@ const resolvePermittedAnalyzerCandidates = async (config, selectedAnalyzer = "")
     }
   }
 
-  const matches = config
+  const hasSpecificUsbIds =
+    Number.isInteger(config?.vendorId) || Number.isInteger(config?.productId);
+  const isGenericSppConfig = Boolean(
+    config?.bluetoothServiceClassId &&
+      config.bluetoothServiceClassId.toLowerCase() === BLUETOOTH_SPP_UUID &&
+      !hasSpecificUsbIds,
+  );
+  const isUnidentifiedConfig = Boolean(
+    config &&
+      !config.bluetoothServiceClassId &&
+      config.vendorId === null &&
+      config.productId === null,
+  );
+  const canFallbackByPortProfile =
+    Boolean(config) &&
+    ((!isGenericSppConfig && !isUnidentifiedConfig) ||
+      (!hasScaleConfigured && candidatePorts.length === 1));
+
+  const matches = canFallbackByPortProfile
     ? candidatePorts.filter((port) => portMatchesAnalyzerConfig(port, config))
     : [];
   matches.forEach(pushUnique);
 
   if (
     prioritized.length === 0 &&
-    matches.length === 0 &&
-    !config?.bluetoothServiceClassId &&
-    config?.vendorId === null &&
-    config?.productId === null &&
+    !config &&
+    !hasScaleConfigured &&
     candidatePorts.length === 1
   ) {
-    pushUnique(candidatePorts[0]);
-  }
-  if (prioritized.length === 0 && !config && candidatePorts.length === 1) {
     pushUnique(candidatePorts[0]);
   }
   return prioritized;
 };
 
-const resolvePermittedAnalyzerPort = async (config, selectedAnalyzer = "") => {
-  const candidates = await resolvePermittedAnalyzerCandidates(
-    config,
-    selectedAnalyzer,
-  );
+const resolvePermittedAnalyzerPort = async (config, options = {}) => {
+  const candidates = await resolvePermittedAnalyzerCandidates(config, options);
   return candidates[0] || null;
 };
 
@@ -935,6 +995,10 @@ export const parseEkoUltraFrame = (frameBytes) => {
   if (fat === null || snf === null) {
     return null;
   }
+  // Reject ASCII printable streams (e.g. weighing scale text where ' ' is 0x20 -> 20.x and digits are 0x30-0x39 -> 30.x-39.x).
+  if (Number(fat) >= 20 || Number(snf) >= 20) {
+    return null;
+  }
 
   const clr = parseEkoUltraMetric(bytes[4], bytes[5]);
   const water = parseEkoUltraMetric(bytes[6], bytes[7]);
@@ -1111,7 +1175,11 @@ export const autoConnectSerialAnalyzer = async (
   autoConnectPromise = (async () => {
     const candidatePorts = await resolvePermittedAnalyzerCandidates(
       storedConfig,
-      options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+      {
+        selectedAnalyzer:
+          options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+        selectedScale: options?.selectedScale || "",
+      },
     );
     if (candidatePorts.length === 0) return null;
 
@@ -1216,7 +1284,11 @@ export const connectSerialAnalyzer = async (
     ? null
     : await resolvePermittedAnalyzerPort(
         storedConfig,
-        options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+        {
+          selectedAnalyzer:
+            options?.selectedAnalyzer || storedConfig?.selectedAnalyzer || "",
+          selectedScale: options?.selectedScale || "",
+        },
       );
 
   if (!port) {

@@ -1,4 +1,9 @@
-import { AppConstants, clearLocalStorage, getItemFromLocalStorage } from "../localStorage";
+import {
+  AppConstants,
+  clearLocalStorage,
+  getItemFromLocalStorage,
+  setItemToLocalStorage,
+} from "../localStorage";
 import { BLUETOOTH_SPP_UUID } from "../serialScale";
 import {
   ANALYZER_FRAME_LENGTH,
@@ -662,5 +667,85 @@ describe("milk analyzer Bluetooth serial reader", () => {
     setSerialAnalyzerType("");
     unsubscribe();
     await disconnectSerialAnalyzer();
+  });
+
+  test("parseEkoUltraFrame rejects ASCII weighing scale byte streams", () => {
+    const asciiSpaceWeight = Uint8Array.from(
+      Array.from("  00.50\r\n  00.50\r\n  00.50", (ch) => ch.charCodeAt(0)),
+    );
+    const asciiDigitsOnly = Uint8Array.from(
+      Array.from("0050005000500050005000500", (ch) => ch.charCodeAt(0)),
+    );
+    expect(asciiSpaceWeight).toHaveLength(EKO_ULTRA_FRAME_LENGTH);
+    expect(asciiDigitsOnly).toHaveLength(EKO_ULTRA_FRAME_LENGTH);
+    expect(parseEkoUltraFrame(asciiSpaceWeight)).toBeNull();
+    expect(parseEkoUltraFrame(asciiDigitsOnly)).toBeNull();
+
+    const validEko = new Uint8Array(EKO_ULTRA_FRAME_LENGTH);
+    validEko[0] = 0x06;
+    validEko[1] = 0x23;
+    validEko[2] = 0x07;
+    validEko[3] = 0x89;
+    validEko[4] = 0x26;
+    validEko[5] = 0x57;
+    validEko[6] = 0x08;
+    validEko[7] = 0x95;
+    expect(parseEkoUltraFrame(validEko)).toMatchObject({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "26.5",
+      water: "08.9",
+    });
+  });
+
+  test("autoConnectSerialAnalyzer never falls back to a weighing scale SPP port", async () => {
+    const scaleSppPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({
+        bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      })),
+    };
+
+    navigator.serial = {
+      requestPort: jest.fn(),
+      getPorts: jest.fn().mockResolvedValue([scaleSppPort]),
+    };
+
+    // Case 1: Only DB scale name is known (localStorage.serialScale empty) and analyzer was never paired.
+    await expect(
+      autoConnectSerialAnalyzer(undefined, undefined, {
+        autoConnect: true,
+        selectedAnalyzer: "EKO-BT",
+        selectedScale: "Scale-BT",
+      }),
+    ).resolves.toBeNull();
+    expect(scaleSppPort.open).not.toHaveBeenCalled();
+
+    // Case 2: Generic SPP analyzer config exists without a distinct portIndex while scale is paired at index 0.
+    setItemToLocalStorage(AppConstants.serialScale, {
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      scaleName: "Scale-BT",
+      portIndex: 0,
+      vendorId: null,
+      productId: null,
+      autoConnect: false,
+    });
+    setItemToLocalStorage(AppConstants.serialAnalyzer, {
+      bluetoothServiceClassId: BLUETOOTH_SPP_UUID,
+      selectedAnalyzer: "EKO-BT",
+      vendorId: null,
+      productId: null,
+      autoConnect: true,
+    });
+
+    await expect(
+      autoConnectSerialAnalyzer(undefined, undefined, {
+        autoConnect: true,
+        selectedAnalyzer: "EKO-BT",
+        selectedScale: "Scale-BT",
+      }),
+    ).resolves.toBeNull();
+    expect(scaleSppPort.open).not.toHaveBeenCalled();
   });
 });

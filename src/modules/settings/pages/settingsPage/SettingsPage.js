@@ -381,6 +381,7 @@ const SettingsPage = () => {
       await connectSerialAnalyzer(undefined, undefined, {
         serialSettings: analyzerSerialSettings,
         selectedAnalyzer: analyzerSerialSettings.selectedAnalyzer || "",
+        selectedScale: scaleSerialSettings.selectedScale || undefined,
         analyzerType: settings.analyzer,
       });
       setIsAnalyzerConnected(true);

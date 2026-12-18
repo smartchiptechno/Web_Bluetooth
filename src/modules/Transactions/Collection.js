@@ -587,6 +587,7 @@ export default function MilkEntryPage() {
         const result = await autoConnectSerialAnalyzer(undefined, undefined, {
           autoConnect: true,
           selectedAnalyzer: effectiveSelectedAnalyzer,
+          selectedScale: effectiveSelectedScale || undefined,
           analyzerType: selectedDevice?.serverSettings?.analyzer,
           serialSettings: effectiveAnalyzerSettings,
           timeoutMs: 12000,
@@ -1481,6 +1482,8 @@ export default function MilkEntryPage() {
     try {
       await connectSerialAnalyzer(undefined, undefined, {
         selectedAnalyzer: analyzerName || undefined,
+        selectedScale:
+          dbSelectedScale || getStoredSerialScaleConfig()?.scaleName || undefined,
         analyzerType: serverSettings?.analyzer,
         serialSettings: selectedAnalyzerSettings
           ? analyzerSettingsSummary
