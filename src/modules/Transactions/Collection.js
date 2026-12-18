@@ -81,11 +81,13 @@ import {
   autoConnectSerialAnalyzer,
   connectSerialAnalyzer,
   disconnectSerialAnalyzer,
+  formatAnalyzerModelName,
   getStoredSerialAnalyzerConfig,
   isSerialAnalyzerConnected,
   isSerialAnalyzerSupported,
   normalizeAnalyzerSettings,
   setSerialAnalyzerAutoConnect,
+  setSerialAnalyzerType,
   subscribeSerialAnalyzer,
 } from "../../shared/utils/serialAnalyzer";
 
@@ -253,6 +255,12 @@ export default function MilkEntryPage() {
           ...prev,
           fat: analyzerState.fat,
           snf: analyzerState.snf,
+          ...(analyzerState.clr !== undefined && analyzerState.clr !== ""
+            ? { clr: analyzerState.clr }
+            : {}),
+          ...(analyzerState.water !== undefined && analyzerState.water !== ""
+            ? { water: analyzerState.water }
+            : {}),
         }));
         setAnalyzerMode("AUTO");
         setIsSnfEntryFinalized(true);
@@ -579,6 +587,7 @@ export default function MilkEntryPage() {
         const result = await autoConnectSerialAnalyzer(undefined, undefined, {
           autoConnect: true,
           selectedAnalyzer: effectiveSelectedAnalyzer,
+          analyzerType: selectedDevice?.serverSettings?.analyzer,
           serialSettings: effectiveAnalyzerSettings,
           timeoutMs: 12000,
         });
@@ -632,7 +641,7 @@ export default function MilkEntryPage() {
                 ? "unsupported"
                 : "not_paired";
           setPrinterMatchStatus(nextPrinterStatus);
-          if (nextPrinterStatus === "not_paired") {
+          if (nextPrinterStatus === "not_paired" && shouldPrinterAutoConnect) {
             const msg = `Saved printer "${effectivePrinterTarget.name}" is not paired with Bluetooth. Please pair your Bluetooth printer first.`;
             setPrinterConnectionError(msg);
             const printerAlertKey = `${deviceCode}:${effectivePrinterTarget.id || effectivePrinterTarget.name}`;
@@ -738,6 +747,13 @@ export default function MilkEntryPage() {
   ]);
 
   const serverSettings = selectedDevice?.serverSettings || [];
+  const selectedMilkAnalyzerType = serverSettings?.analyzer || "";
+  const selectedAnalyzerModelName = formatAnalyzerModelName(
+    selectedMilkAnalyzerType,
+  );
+  useEffect(() => {
+    setSerialAnalyzerType(selectedMilkAnalyzerType);
+  }, [selectedMilkAnalyzerType]);
   const isScaleAutoMode = serverSettings?.weightMode === "1";
   const isAnalyzerAutoMode = serverSettings?.fatMode === "1";
   const isAnalyzerAutoModeRef = useRef(isAnalyzerAutoMode);
@@ -911,7 +927,12 @@ export default function MilkEntryPage() {
       const fatMin = Math.min(...fatList);
       const fatMax = Math.max(...fatList);
       const clampedFat = clamp(fatVal, fatMin, fatMax);
-      return table.find((r) => r.FAT === clampedFat)?.RATE ?? null;
+      const roundedFat = Number(clampedFat.toFixed(1));
+      return (
+        table.find((r) => Number(r.FAT) === clampedFat)?.RATE ??
+        table.find((r) => Number(r.FAT) === roundedFat)?.RATE ??
+        null
+      );
     };
 
     const getClampedRate = (table, fatVal, snfVal) => {
@@ -1124,8 +1145,8 @@ export default function MilkEntryPage() {
         RECORDTYPE: "A",
         ANALYZERMODE: isAnalyzerAutoMode ? "AUTO" : "MANUAL",
         WEIGHTMODE: weightMode,
-        CLR: 0.0, // if needed calculate
-        WATER: 0.0,
+        CLR: parseFloat(form.clr) || 0.0,
+        WATER: parseFloat(form.water) || 0.0,
         ANALYZERSAMPLETIME: formattedTime,
         INCENTIVEAMOUNT: parseFloat(form.incentive),
       };
@@ -1141,8 +1162,8 @@ export default function MilkEntryPage() {
         RECORDTYPE: "E",
         ANALYZERMODE: analyzerMode,
         WEIGHTMODE: weightMode,
-        CLR: form.clr, // if needed calculate
-        WATER: form.water,
+        CLR: parseFloat(form.clr) || 0.0,
+        WATER: parseFloat(form.water) || 0.0,
         INCENTIVEAMOUNT: parseFloat(form.incentive),
       };
     }
@@ -1187,11 +1208,11 @@ export default function MilkEntryPage() {
         console.log(editRecord.id);
         await updateRecord({ id: editRecord.id, ...editRecord }).unwrap();
         successToast("Record updated successfully!");
-        await sendTareAfterSave();
-        await printReceipt(receiptData, { onlyIfConnected: true });
         setForm(initialState);
         setIsEditRecord(false);
         setMember({});
+        void sendTareAfterSave();
+        void printReceipt(receiptData, { onlyIfConnected: true });
       } else {
         const savedRecord = await addRecord(newRecord).unwrap();
         const savedRecordId =
@@ -1212,8 +1233,10 @@ export default function MilkEntryPage() {
           .padStart(6, "0")
           .slice(-6)}`;
         successToast("Record added successfully!");
-        await sendTareAfterSave();
-        await printReceipt(
+        setForm(initialState);
+        setMember({});
+        void sendTareAfterSave();
+        void printReceipt(
           {
             ...receiptData,
             receiptNo: savedRecordId || fallbackReceiptNo,
@@ -1221,8 +1244,6 @@ export default function MilkEntryPage() {
           },
           { onlyIfConnected: true },
         );
-        setForm(initialState);
-        setMember({});
       }
     } catch (err) {
       errorToast(`Error ${isEditRecord ? "updating" : "adding"} record`);
@@ -1460,6 +1481,7 @@ export default function MilkEntryPage() {
     try {
       await connectSerialAnalyzer(undefined, undefined, {
         selectedAnalyzer: analyzerName || undefined,
+        analyzerType: serverSettings?.analyzer,
         serialSettings: selectedAnalyzerSettings
           ? analyzerSettingsSummary
           : undefined,
@@ -1880,6 +1902,11 @@ export default function MilkEntryPage() {
                 Shift: <strong>{sampleShift}</strong>
               </span>
             )}
+            {selectedAnalyzerModelName && (
+              <span className="collection-meta-pill">
+                Analyzer: <strong>{selectedAnalyzerModelName}</strong>
+              </span>
+            )}
           </div>
         </Card.Header>
         <Card.Body className="collection-entry-body">
@@ -2257,7 +2284,7 @@ export default function MilkEntryPage() {
                   {form.code && form.milktype && (
                     <>
                       <div className="collection-form-section-title">
-                        Milk Analysis & Rate
+                        Milk Analysis
                       </div>
                       <Row className="mb-3 g-3">
                         <Col
@@ -2289,7 +2316,7 @@ export default function MilkEntryPage() {
                                 <FaPercent />
                               </InputGroup.Text>
                             </InputGroup>
-                            {isAnalyzerAutoMode && (
+                            {isAnalyzerAutoMode && !form.fat && (
                               <Form.Text
                                 className={
                                   isAnalyzerConnected
@@ -2360,33 +2387,6 @@ export default function MilkEntryPage() {
                             </Form.Group>
                           </Col>
                         )}
-                        {form.fat && form.rate && (
-                          <Col
-                            xs={12}
-                            sm={6}
-                            md={3}
-                            className="collection-field-col"
-                          >
-                            <Form.Group>
-                              <Form.Label className="mb-1 fw-bold d-block">
-                                RATE
-                              </Form.Label>
-                              <InputGroup className="code-group">
-                                <InputGroup.Text className="code-toggle-color">
-                                  <FaRupeeSign />
-                                </InputGroup.Text>
-                                <Form.Control
-                                  className="base-code-input base-code-input-sm"
-                                  type="text"
-                                  name="rate"
-                                  value={form.rate}
-                                  readOnly
-                                  disabled
-                                />
-                              </InputGroup>
-                            </Form.Group>
-                          </Col>
-                        )}
                         {form.clr && (
                           <Col
                             xs={12}
@@ -2413,16 +2413,90 @@ export default function MilkEntryPage() {
                             </Form.Group>
                           </Col>
                         )}
+                        {form.water && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={3}
+                            className="collection-field-col"
+                          >
+                            <Form.Group>
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                WATER
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <Form.Control
+                                  className="base-fat-input base-code-input-sm"
+                                  type="text"
+                                  name="water"
+                                  value={form.water}
+                                  readOnly
+                                />
+                                <InputGroup.Text className="code-toggle-color">
+                                  %
+                                </InputGroup.Text>
+                              </InputGroup>
+                            </Form.Group>
+                          </Col>
+                        )}
                       </Row>
                     </>
                   )}
 
-                  {form.code && form.rate && isSnfReadyForQuantity && (
+                  {form.code && form.fat && form.rate && (
                     <>
                       <div className="collection-form-section-title">
-                        Quantity & Settlement
+                        Quantity, Rate &amp; Settlement
                       </div>
                       <Row className="align-items-start mb-2 g-3">
+                        {isSnfReadyForQuantity && (
+                          <Col
+                            xs={12}
+                            sm={6}
+                            md={commissionRate > 0 ? 3 : 4}
+                            className="collection-field-col"
+                          >
+                            <Form.Group>
+                              <Form.Label className="mb-1 fw-bold d-block">
+                                QTY ({quantityModeLabel})
+                              </Form.Label>
+                              <InputGroup className="code-group">
+                                <InputGroup.Text className="code-toggle-color">
+                                  <FaBottleDroplet />
+                                </InputGroup.Text>
+                                <Form.Control
+                                  className="base-code-input base-code-input-sm"
+                                  type="text"
+                                  name="qty"
+                                  ref={quantityInputRef}
+                                  value={form.qty}
+                                  onBlur={(e) => {
+                                    if (isScaleAutoModeRef.current) return;
+                                    const num = parseFloat(
+                                      e.target.value || 0,
+                                    ).toFixed(2);
+
+                                    setForm((prev) => ({ ...prev, qty: num }));
+                                  }}
+                                  onChange={handleChange}
+                                  disabled={
+                                    !deviceCode ||
+                                    isScaleAutoMode ||
+                                    !isSnfReadyForQuantity
+                                  }
+                                  readOnly={isScaleAutoMode}
+                                />
+                              </InputGroup>
+                              {isScaleAutoMode && !isScaleConnected && (
+                                <Form.Text className="text-danger">
+                                  Please connect the weighing scale to read the
+                                  quantity automatically.
+                                </Form.Text>
+                              )}
+                            </Form.Group>
+                          </Col>
+                        )}
+
                         <Col
                           xs={12}
                           sm={6}
@@ -2431,45 +2505,25 @@ export default function MilkEntryPage() {
                         >
                           <Form.Group>
                             <Form.Label className="mb-1 fw-bold d-block">
-                              QTY ({quantityModeLabel})
+                              RATE
                             </Form.Label>
                             <InputGroup className="code-group">
                               <InputGroup.Text className="code-toggle-color">
-                                <FaBottleDroplet />
+                                <FaRupeeSign />
                               </InputGroup.Text>
                               <Form.Control
                                 className="base-code-input base-code-input-sm"
                                 type="text"
-                                name="qty"
-                                ref={quantityInputRef}
-                                value={form.qty}
-                                onBlur={(e) => {
-                                  if (isScaleAutoModeRef.current) return;
-                                  const num = parseFloat(
-                                    e.target.value || 0,
-                                  ).toFixed(2);
-
-                                  setForm((prev) => ({ ...prev, qty: num }));
-                                }}
-                                onChange={handleChange}
-                                disabled={
-                                  !deviceCode ||
-                                  isScaleAutoMode ||
-                                  !isSnfReadyForQuantity
-                                }
-                                readOnly={isScaleAutoMode}
+                                name="rate"
+                                value={form.rate}
+                                readOnly
+                                disabled
                               />
                             </InputGroup>
-                            {isScaleAutoMode && !isScaleConnected && (
-                              <Form.Text className="text-danger">
-                                Please connect the weighing scale to read the
-                                quantity automatically.
-                              </Form.Text>
-                            )}
                           </Form.Group>
                         </Col>
 
-                        {form.qty && (
+                        {isSnfReadyForQuantity && form.qty && (
                           <Col
                             xs={12}
                             sm={6}

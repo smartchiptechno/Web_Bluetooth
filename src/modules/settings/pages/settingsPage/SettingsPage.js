@@ -48,6 +48,7 @@ import {
   normalizeAnalyzerSettings,
   pairBluetoothSerialAnalyzer,
   setSerialAnalyzerSettings,
+  setSerialAnalyzerType,
   subscribeSerialAnalyzer,
   toDbAnalyzerSettings,
 } from "../../../../shared/utils/serialAnalyzer";
@@ -135,6 +136,7 @@ const SettingsPage = () => {
   );
   const [isConnectingAnalyzer, setIsConnectingAnalyzer] = useState(false);
   const [analyzerRawData, setAnalyzerRawData] = useState("");
+  const [analyzerByteCount, setAnalyzerByteCount] = useState(0);
   const [analyzerParsedPreview, setAnalyzerParsedPreview] = useState(null);
   const [printerState, setPrinterState] = useState(() =>
     getBluetoothPrinterState(),
@@ -245,14 +247,27 @@ const SettingsPage = () => {
     const unsubscribeAnalyzer = subscribeSerialAnalyzer((nextState) => {
       if (!isMounted) return;
       setIsAnalyzerConnected(nextState.connected);
-      const frame = nextState.frame || nextState.chunk;
+      const frame = nextState.burstHex || nextState.frame || nextState.chunk;
       if (frame) {
-        setAnalyzerRawData((prev) =>
-          (prev ? `${prev}\n${frame}` : frame).slice(-4000),
-        );
-      }
-      if (nextState.fat !== undefined && nextState.snf !== undefined) {
-        setAnalyzerParsedPreview({ fat: nextState.fat, snf: nextState.snf });
+        setAnalyzerRawData(frame);
+        setAnalyzerByteCount(nextState.byteCount || 0);
+        if (nextState.fat !== undefined && nextState.snf !== undefined) {
+          setAnalyzerParsedPreview({
+            fat: nextState.fat,
+            snf: nextState.snf,
+            clr: nextState.clr,
+            water: nextState.water,
+          });
+        } else {
+          setAnalyzerParsedPreview(null);
+        }
+      } else if (nextState.fat !== undefined && nextState.snf !== undefined) {
+        setAnalyzerParsedPreview({
+          fat: nextState.fat,
+          snf: nextState.snf,
+          clr: nextState.clr,
+          water: nextState.water,
+        });
       }
       if (nextState.error) {
         errorToast(
@@ -280,6 +295,10 @@ const SettingsPage = () => {
       successToast(`Device ${preSelectedDevice} selected for configuration`);
     }
   }, [preSelectedDevice, returnTo]);
+
+  useEffect(() => {
+    setSerialAnalyzerType(settings.analyzer);
+  }, [settings.analyzer]);
 
   const handleChange = (field, value) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
@@ -362,6 +381,7 @@ const SettingsPage = () => {
       await connectSerialAnalyzer(undefined, undefined, {
         serialSettings: analyzerSerialSettings,
         selectedAnalyzer: analyzerSerialSettings.selectedAnalyzer || "",
+        analyzerType: settings.analyzer,
       });
       setIsAnalyzerConnected(true);
       successToast("Milk analyzer connected. Waiting for data...");
@@ -1761,7 +1781,13 @@ const SettingsPage = () => {
                                   <Form.Group controlId="analyzer-settings-raw-data">
                                     <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
                                       <Form.Label className="mb-0">
-                                        Analyzer Received Data (31-char)
+                                        {settings.analyzer === "EKO Ultra"
+                                          ? "Analyzer Received Data (25-byte hex)"
+                                          : settings.analyzer === "Lacto Scan"
+                                            ? "Analyzer Received Data (#...\\r\\n)"
+                                            : settings.analyzer === "Ksheera"
+                                              ? "Analyzer Received Data ($...\\r\\n)"
+                                              : "Analyzer Received Data (31-char)"}
                                       </Form.Label>
                                       <div className="d-flex align-items-center gap-2">
                                         <Button
@@ -1795,6 +1821,7 @@ const SettingsPage = () => {
                                           disabled={!analyzerRawData}
                                           onClick={() => {
                                             setAnalyzerRawData("");
+                                            setAnalyzerByteCount(0);
                                             setAnalyzerParsedPreview(null);
                                           }}
                                         >
@@ -1809,14 +1836,39 @@ const SettingsPage = () => {
                                       aria-label="Analyzer Received Data"
                                       placeholder={
                                         isAnalyzerConnected
-                                          ? "Connected. Waiting for 31-char (...) analyzer data..."
-                                          : "Click Connect & Read to see incoming 31-char (...) data from your Bluetooth milk analyzer..."
+                                          ? settings.analyzer === "EKO Ultra"
+                                            ? "Connected. Waiting for 25-byte hex EKO Ultra data..."
+                                            : settings.analyzer === "Lacto Scan"
+                                              ? "Connected. Waiting for Lacto (#...\\r\\n) analyzer data..."
+                                              : settings.analyzer === "Ksheera"
+                                                ? "Connected. Waiting for Ksheera ($...\\r\\n) analyzer data..."
+                                                : "Connected. Waiting for 31-char (...) analyzer data..."
+                                          : settings.analyzer === "EKO Ultra"
+                                            ? "Click Connect & Read to see incoming 25-byte hex data from your EKO Ultra analyzer..."
+                                            : settings.analyzer === "Lacto Scan"
+                                              ? "Click Connect & Read to see incoming Lacto (#...\\r\\n) data from your Bluetooth milk analyzer..."
+                                              : settings.analyzer === "Ksheera"
+                                                ? "Click Connect & Read to see incoming Ksheera ($...\\r\\n) data from your Bluetooth milk analyzer..."
+                                                : "Click Connect & Read to see incoming 31-char (...) data from your Bluetooth milk analyzer..."
                                       }
                                       value={analyzerRawData}
                                     />
+                                    {analyzerByteCount > 0 && (
+                                      <Form.Text className="text-muted d-block">
+                                        {`Bytes received: ${analyzerByteCount}`}
+                                      </Form.Text>
+                                    )}
                                     {analyzerParsedPreview && (
                                       <Form.Text className="text-success fw-semibold">
-                                        {`Parsed -> FAT: ${analyzerParsedPreview.fat}% | SNF: ${analyzerParsedPreview.snf}%`}
+                                        {`Parsed -> FAT: ${analyzerParsedPreview.fat}% | SNF: ${analyzerParsedPreview.snf}%${
+                                          analyzerParsedPreview.clr
+                                            ? ` | CLR: ${analyzerParsedPreview.clr}`
+                                            : ""
+                                        }${
+                                          analyzerParsedPreview.water
+                                            ? ` | WATER: ${analyzerParsedPreview.water}%`
+                                            : ""
+                                        }`}
                                       </Form.Text>
                                     )}
                                   </Form.Group>

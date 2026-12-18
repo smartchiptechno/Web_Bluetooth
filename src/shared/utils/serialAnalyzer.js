@@ -20,6 +20,8 @@ const DEFAULT_ANALYZER_SERIAL_SETTINGS = {
 
 const VALID_STOP_BITS = [1, 1.5, 2];
 export const ANALYZER_FRAME_LENGTH = 31;
+export const EKO_ULTRA_FRAME_LENGTH = 25;
+export const EKO_ULTRA_IDLE_RESET_MS = 250;
 const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
 export const ANALYZER_NOT_CONNECTED_MESSAGE =
   "Milk analyzer not connected. Device is not responding.";
@@ -28,10 +30,71 @@ let analyzerPort = null;
 let analyzerReader = null;
 let analyzerReadTask = null;
 let pairedAnalyzerPort = null;
+let activeAnalyzerType = "";
 let disconnectRequested = false;
 let autoConnectPromise = null;
 let disconnectPromise = null;
 const listeners = new Set();
+
+export const isEkoUltraAnalyzer = (analyzerType) => {
+  const normalized = String(analyzerType ?? "").trim().toLowerCase();
+  return (
+    normalized === "u" ||
+    normalized === "eko ultra" ||
+    normalized === "eko_ultra" ||
+    normalized === "ekoultra"
+  );
+};
+
+export const isUltraProAnalyzer = (analyzerType) => {
+  const normalized = String(analyzerType ?? "").trim().toLowerCase();
+  return (
+    normalized === "p" ||
+    normalized === "ultra pro" ||
+    normalized === "ultra_pro" ||
+    normalized === "ultrapro"
+  );
+};
+
+export const isLactoAnalyzer = (analyzerType) => {
+  const normalized = String(analyzerType ?? "").trim().toLowerCase();
+  return (
+    normalized === "l" ||
+    normalized === "lacto" ||
+    normalized === "lacto scan" ||
+    normalized === "lacto_scan" ||
+    normalized === "lactoscan"
+  );
+};
+
+export const isKsheeraAnalyzer = (analyzerType) => {
+  const normalized = String(analyzerType ?? "").trim().toLowerCase();
+  return normalized === "k" || normalized === "ksheera";
+};
+
+export const formatAnalyzerModelName = (analyzerType) => {
+  const raw = String(analyzerType ?? "").trim();
+  if (!raw) return "";
+  if (isEkoUltraAnalyzer(raw)) return "EKO Ultra";
+  if (isUltraProAnalyzer(raw)) return "Ultra Pro";
+  if (isLactoAnalyzer(raw)) return "Lacto Scan";
+  if (isKsheeraAnalyzer(raw)) return "Ksheera";
+  const normalized = raw.toLowerCase();
+  if (normalized === "e" || normalized === "essae") return "Essae";
+  if (
+    normalized === "m" ||
+    normalized === "milkester" ||
+    normalized === "milk tester"
+  ) {
+    return "Milkester";
+  }
+  return raw;
+};
+
+export const setSerialAnalyzerType = (analyzerType) => {
+  activeAnalyzerType = String(analyzerType ?? "").trim();
+  return activeAnalyzerType;
+};
 
 const notifyAnalyzerListeners = (event = {}) => {
   const state = {
@@ -559,7 +622,61 @@ const parseAnalyzerMetric = (rawSlice) => {
   return value.toFixed(1);
 };
 
-export const parseAnalyzerFrame = (frame) => {
+const formatOneDecimalMetric = (value) => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  return text.includes(".") ? text.replace(/^(\d+\.\d)\d*$/, "$1") : text;
+};
+
+const parseUltraProMetric = (rawSlice) => {
+  const trimmed = String(rawSlice ?? "").trim();
+  if (!/^\d{4}$/.test(trimmed)) {
+    return null;
+  }
+
+  return `${trimmed.slice(0, 2)}.${trimmed.slice(2, 4)}`;
+};
+
+export const parseUltraProFrame = (frame) => {
+  if (
+    typeof frame !== "string" ||
+    frame.length !== ANALYZER_FRAME_LENGTH ||
+    !frame.startsWith("(") ||
+    !frame.endsWith(")")
+  ) {
+    return null;
+  }
+
+  const fat = formatOneDecimalMetric(parseUltraProMetric(frame.slice(1, 5)));
+  const snf = formatOneDecimalMetric(parseUltraProMetric(frame.slice(5, 9)));
+  if (fat === null || snf === null) {
+    return null;
+  }
+
+  const clr = parseUltraProMetric(frame.slice(9, 13));
+  const water = parseUltraProMetric(frame.slice(13, 17));
+
+  return {
+    fat,
+    snf,
+    clr: clr ?? "",
+    water: water ?? "",
+    raw: frame,
+  };
+};
+
+export const parseAnalyzerFrame = (frame, analyzerType = activeAnalyzerType) => {
+  if (isKsheeraAnalyzer(analyzerType) && String(frame ?? "").startsWith("$")) {
+    return parseKsheeraFrame(frame);
+  }
+  if (isLactoAnalyzer(analyzerType) && String(frame ?? "").startsWith("#")) {
+    return parseLactoFrame(frame);
+  }
+  if (isUltraProAnalyzer(analyzerType)) {
+    return parseUltraProFrame(frame);
+  }
+
   if (
     typeof frame !== "string" ||
     frame.length !== ANALYZER_FRAME_LENGTH ||
@@ -578,6 +695,259 @@ export const parseAnalyzerFrame = (frame) => {
   return { fat, snf, raw: frame };
 };
 
+const parseLactoMetric = (rawSlice) => {
+  const trimmed = String(rawSlice ?? "").trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) {
+    return null;
+  }
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    return null;
+  }
+  return trimmed;
+};
+
+export const parseLactoFrame = (frameInput) => {
+  if (typeof frameInput !== "string") return null;
+  const frame = frameInput.replace(/\r?\n$/, "");
+  if (!frame.startsWith("#") || frame.length < 13) {
+    return null;
+  }
+
+  const fat = formatOneDecimalMetric(parseLactoMetric(frame.slice(1, 7)));
+  const snf = formatOneDecimalMetric(parseLactoMetric(frame.slice(7, 13)));
+  if (fat === null || snf === null) {
+    return null;
+  }
+
+  const clr = frame.length >= 14 ? parseLactoMetric(frame.slice(13, 19)) : null;
+  const water =
+    frame.length >= 44 ? parseLactoMetric(frame.slice(43, 49)) : null;
+
+  return {
+    fat,
+    snf,
+    clr: clr ?? "",
+    water: water ?? "",
+    raw: frame,
+  };
+};
+
+export const extractLactoFrames = (bufferInput = "") => {
+  let buffer = String(bufferInput ?? "");
+  const frames = [];
+
+  while (true) {
+    const hashIdx = buffer.indexOf("#");
+    const parenIdx = buffer.indexOf("(");
+
+    if (hashIdx === -1 && parenIdx === -1) {
+      buffer = "";
+      break;
+    }
+
+    if (hashIdx !== -1 && (parenIdx === -1 || hashIdx < parenIdx)) {
+      if (hashIdx > 0) {
+        buffer = buffer.slice(hashIdx);
+      }
+      const crlfIdx = buffer.indexOf("\r\n", 1);
+      if (crlfIdx === -1) {
+        if (buffer.length > 512) {
+          const lastHash = buffer.lastIndexOf("#");
+          buffer = lastHash >= 0 ? buffer.slice(lastHash) : "";
+        }
+        break;
+      }
+
+      const frame = buffer.slice(0, crlfIdx);
+      buffer = buffer.slice(crlfIdx + 2);
+      frames.push(frame);
+      continue;
+    }
+
+    if (parenIdx > 0) {
+      buffer = buffer.slice(parenIdx);
+    }
+    const endIdx = buffer.indexOf(")", 1);
+    if (endIdx === -1) {
+      if (buffer.length > 128) {
+        const lastOpen = buffer.lastIndexOf("(");
+        buffer = lastOpen >= 0 ? buffer.slice(lastOpen) : "";
+      }
+      break;
+    }
+
+    const candidate = buffer.slice(0, endIdx + 1);
+    const nestedOpen = candidate.lastIndexOf("(");
+    const frame = nestedOpen > 0 ? candidate.slice(nestedOpen) : candidate;
+    buffer = buffer.slice(endIdx + 1);
+
+    if (
+      frame.length === ANALYZER_FRAME_LENGTH &&
+      frame.startsWith("(") &&
+      frame.endsWith(")")
+    ) {
+      frames.push(frame);
+    }
+  }
+
+  return { frames, remainder: buffer };
+};
+
+export const extractKsheeraFrames = (bufferInput = "") => {
+  let buffer = String(bufferInput ?? "");
+  const frames = [];
+
+  while (true) {
+    const startIdx = buffer.indexOf("$");
+    if (startIdx === -1) {
+      buffer = "";
+      break;
+    }
+    if (startIdx > 0) {
+      buffer = buffer.slice(startIdx);
+    }
+
+    const crlfIdx = buffer.indexOf("\r\n", 1);
+    if (crlfIdx === -1) {
+      if (buffer.length > 512) {
+        const lastStart = buffer.lastIndexOf("$");
+        buffer = lastStart >= 0 ? buffer.slice(lastStart) : "";
+      }
+      break;
+    }
+
+    const frame = buffer.slice(0, crlfIdx);
+    buffer = buffer.slice(crlfIdx + 2);
+    frames.push(frame);
+  }
+
+  return { frames, remainder: buffer };
+};
+
+export const parseKsheeraFrame = (frameInput) => {
+  if (typeof frameInput !== "string") return null;
+  const frame = frameInput.replace(/\r?\n$/, "");
+  if (!frame.startsWith("$")) {
+    return null;
+  }
+
+  const tokens = frame.slice(1).split("!").filter(Boolean);
+  let fat = null;
+  let snf = null;
+  let clr = null;
+  let water = null;
+
+  for (const token of tokens) {
+    if (token.startsWith("F") && fat === null) {
+      fat = formatOneDecimalMetric(parseLactoMetric(token.slice(1)));
+    } else if (token.startsWith("S") && snf === null) {
+      snf = formatOneDecimalMetric(parseLactoMetric(token.slice(1)));
+    } else if (token.startsWith("C") && clr === null) {
+      clr = parseLactoMetric(token.slice(1));
+    } else if (token.startsWith("W") && water === null) {
+      water = parseLactoMetric(token.slice(1));
+    }
+  }
+
+  if (fat === null || snf === null) {
+    return null;
+  }
+
+  return {
+    fat,
+    snf,
+    clr: clr ?? "",
+    water: water ?? "",
+    raw: frame,
+  };
+};
+
+const toUint8Array = (chunk) => {
+  if (!chunk) return new Uint8Array(0);
+  if (chunk instanceof Uint8Array) return chunk;
+  if (ArrayBuffer.isView(chunk)) {
+    return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  }
+  if (chunk instanceof ArrayBuffer) {
+    return new Uint8Array(chunk);
+  }
+  return Uint8Array.from(chunk);
+};
+
+const concatUint8Arrays = (first, second) => {
+  if (!first || first.length === 0) return second;
+  if (!second || second.length === 0) return first;
+  const combined = new Uint8Array(first.length + second.length);
+  combined.set(first, 0);
+  combined.set(second, first.length);
+  return combined;
+};
+
+export const formatEkoUltraFrameHex = (frameBytes) =>
+  Array.from(toUint8Array(frameBytes), (byte) =>
+    `0x${Number(byte).toString(16).padStart(2, "0")}`,
+  ).join(", ");
+
+export const parseEkoUltraMetric = (highByte, lowByte) => {
+  const high = Number(highByte);
+  const low = Number(lowByte);
+  if (
+    !Number.isInteger(high) ||
+    !Number.isInteger(low) ||
+    high < 0 ||
+    high > 255 ||
+    low < 0 ||
+    low > 255
+  ) {
+    return null;
+  }
+
+  const intHex = high.toString(16).padStart(2, "0");
+  const fracHex = low.toString(16).padStart(2, "0");
+  if (!/^\d{2}$/.test(intHex) || !/^\d{2}$/.test(fracHex)) {
+    return null;
+  }
+
+  return `${intHex}.${fracHex[0]}`;
+};
+
+export const extractEkoUltraFrames = (bufferInput) => {
+  let buffer = toUint8Array(bufferInput);
+  const frames = [];
+
+  while (buffer.length >= EKO_ULTRA_FRAME_LENGTH) {
+    frames.push(buffer.slice(0, EKO_ULTRA_FRAME_LENGTH));
+    buffer = buffer.slice(EKO_ULTRA_FRAME_LENGTH);
+  }
+
+  return { frames, remainder: buffer };
+};
+
+export const parseEkoUltraFrame = (frameBytes) => {
+  const bytes = toUint8Array(frameBytes);
+  if (bytes.length !== EKO_ULTRA_FRAME_LENGTH) {
+    return null;
+  }
+
+  const fat = parseEkoUltraMetric(bytes[0], bytes[1]);
+  const snf = parseEkoUltraMetric(bytes[2], bytes[3]);
+  if (fat === null || snf === null) {
+    return null;
+  }
+
+  const clr = parseEkoUltraMetric(bytes[4], bytes[5]);
+  const water = parseEkoUltraMetric(bytes[6], bytes[7]);
+
+  return {
+    fat,
+    snf,
+    clr: clr ?? "",
+    water: water ?? "",
+    raw: formatEkoUltraFrameHex(bytes),
+  };
+};
+
 const startAnalyzerReadLoop = (port, onData, onError) => {
   const reader = port.readable.getReader();
   analyzerReader = reader;
@@ -585,14 +955,88 @@ const startAnalyzerReadLoop = (port, onData, onError) => {
   analyzerReadTask = (async () => {
     const decoder = new TextDecoder();
     let buffer = "";
+    let byteBuffer = new Uint8Array(0);
+    let burstBuffer = new Uint8Array(0);
+    let lastEkoChunkAt = 0;
     try {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
+        if (!value || value.length === 0) continue;
+
+        if (isEkoUltraAnalyzer(activeAnalyzerType)) {
+          buffer = "";
+          const now = Date.now();
+          if (
+            lastEkoChunkAt > 0 &&
+            now - lastEkoChunkAt > EKO_ULTRA_IDLE_RESET_MS
+          ) {
+            byteBuffer = new Uint8Array(0);
+            burstBuffer = new Uint8Array(0);
+          }
+          lastEkoChunkAt = now;
+
+          const incomingBytes = toUint8Array(value);
+          byteBuffer = concatUint8Arrays(byteBuffer, incomingBytes);
+          burstBuffer = concatUint8Arrays(burstBuffer, incomingBytes);
+          const { frames, remainder } = extractEkoUltraFrames(byteBuffer);
+          byteBuffer = remainder;
+
+          if (frames.length === 0) {
+            const burstHex = formatEkoUltraFrameHex(burstBuffer);
+            onData?.(burstHex, null);
+            notifyAnalyzerListeners({
+              connected: true,
+              burstHex,
+              byteCount: burstBuffer.length,
+            });
+            continue;
+          }
+
+          for (const frameBytes of frames) {
+            const parsed = parseEkoUltraFrame(frameBytes);
+            const frameHex = formatEkoUltraFrameHex(frameBytes);
+            const displayHex =
+              burstBuffer.length > EKO_ULTRA_FRAME_LENGTH
+                ? formatEkoUltraFrameHex(burstBuffer)
+                : frameHex;
+            onData?.(displayHex, parsed);
+            notifyAnalyzerListeners({
+              connected: true,
+              frame: frameHex,
+              chunk: frameHex,
+              burstHex: displayHex,
+              byteCount:
+                burstBuffer.length > EKO_ULTRA_FRAME_LENGTH
+                  ? burstBuffer.length
+                  : EKO_ULTRA_FRAME_LENGTH,
+              ...(parsed
+                ? {
+                    fat: parsed.fat,
+                    snf: parsed.snf,
+                    clr: parsed.clr,
+                    water: parsed.water,
+                  }
+                : {}),
+            });
+          }
+          if (remainder.length === 0) {
+            burstBuffer = new Uint8Array(0);
+          }
+          continue;
+        }
+
+        byteBuffer = new Uint8Array(0);
+        burstBuffer = new Uint8Array(0);
+        lastEkoChunkAt = 0;
         const chunk = decoder.decode(value, { stream: true });
         if (!chunk) continue;
         buffer += chunk;
-        const { frames, remainder } = extractAnalyzerFrames(buffer);
+        const { frames, remainder } = isKsheeraAnalyzer(activeAnalyzerType)
+          ? extractKsheeraFrames(buffer)
+          : isLactoAnalyzer(activeAnalyzerType)
+            ? extractLactoFrames(buffer)
+            : extractAnalyzerFrames(buffer);
         buffer = remainder;
         for (const frame of frames) {
           const parsed = parseAnalyzerFrame(frame);
@@ -601,7 +1045,14 @@ const startAnalyzerReadLoop = (port, onData, onError) => {
             connected: true,
             frame,
             chunk: frame,
-            ...(parsed ? { fat: parsed.fat, snf: parsed.snf } : {}),
+            ...(parsed
+              ? {
+                  fat: parsed.fat,
+                  snf: parsed.snf,
+                  ...(parsed.clr !== undefined ? { clr: parsed.clr } : {}),
+                  ...(parsed.water !== undefined ? { water: parsed.water } : {}),
+                }
+              : {}),
           });
         }
       }
@@ -644,6 +1095,9 @@ export const autoConnectSerialAnalyzer = async (
       : Boolean(storedConfig?.autoConnect);
   if (!shouldAutoConnect) return null;
 
+  if (options?.analyzerType !== undefined) {
+    setSerialAnalyzerType(options.analyzerType);
+  }
   if (disconnectPromise) await disconnectPromise;
   if (analyzerPort) {
     return {
@@ -742,6 +1196,9 @@ export const connectSerialAnalyzer = async (
     );
   }
 
+  if (options?.analyzerType !== undefined) {
+    setSerialAnalyzerType(options.analyzerType);
+  }
   if (disconnectPromise) await disconnectPromise;
   if (analyzerPort) {
     return {

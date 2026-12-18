@@ -2,13 +2,28 @@ import { AppConstants, clearLocalStorage, getItemFromLocalStorage } from "../loc
 import { BLUETOOTH_SPP_UUID } from "../serialScale";
 import {
   ANALYZER_FRAME_LENGTH,
+  EKO_ULTRA_FRAME_LENGTH,
   autoConnectSerialAnalyzer,
   connectSerialAnalyzer,
   disconnectSerialAnalyzer,
   extractAnalyzerFrames,
+  extractEkoUltraFrames,
+  extractKsheeraFrames,
+  extractLactoFrames,
+  formatAnalyzerModelName,
+  isEkoUltraAnalyzer,
+  isKsheeraAnalyzer,
+  isLactoAnalyzer,
   isSerialAnalyzerConnected,
+  isUltraProAnalyzer,
   pairBluetoothSerialAnalyzer,
   parseAnalyzerFrame,
+  parseEkoUltraFrame,
+  parseEkoUltraMetric,
+  parseKsheeraFrame,
+  parseLactoFrame,
+  parseUltraProFrame,
+  setSerialAnalyzerType,
   subscribeSerialAnalyzer,
 } from "../serialAnalyzer";
 
@@ -68,7 +83,7 @@ describe("milk analyzer Bluetooth serial reader", () => {
         getReader: jest.fn(() => ({
           read: jest.fn(() => {
             readStep += 1;
-            if (readStep <= 2) {
+            if (readStep <= 3) {
               return new Promise((resolve) => {
                 pushRead = resolve;
               });
@@ -337,5 +352,315 @@ describe("milk analyzer Bluetooth serial reader", () => {
 
     await reloadedModule.disconnectSerialAnalyzer();
     expect(autoConnectSerialAnalyzer).toBeDefined();
+  });
+
+  test("parses 25-byte EKO Ultra hex frames when EKO Ultra analyzer is selected", async () => {
+    expect(isEkoUltraAnalyzer("U")).toBe(true);
+    expect(isEkoUltraAnalyzer("EKO Ultra")).toBe(true);
+    expect(isEkoUltraAnalyzer("L")).toBe(false);
+    expect(parseEkoUltraMetric(0x06, 0x23)).toBe("06.2");
+    expect(parseEkoUltraMetric(0x07, 0x89)).toBe("07.8");
+    expect(parseEkoUltraMetric(0xff, 0x23)).toBeNull();
+
+    const ekoPacket = new Uint8Array(EKO_ULTRA_FRAME_LENGTH);
+    ekoPacket.set([0x06, 0x23, 0x07, 0x89, 0x28, 0x45, 0x05, 0x10], 0);
+    expect(parseEkoUltraFrame(ekoPacket)).toMatchObject({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "28.4",
+      water: "05.1",
+    });
+    expect(extractEkoUltraFrames(ekoPacket.slice(0, 10))).toMatchObject({
+      frames: [],
+      remainder: ekoPacket.slice(0, 10),
+    });
+
+    let pushRead;
+    let finishRead;
+    let readStep = 0;
+    const ekoPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: BLUETOOTH_SPP_UUID })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 3) {
+              return new Promise((resolve) => {
+                pushRead = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushRead?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(ekoPort),
+      getPorts: jest.fn().mockResolvedValue([ekoPort]),
+    };
+
+    const received = [];
+    const bursts = [];
+    const unsubscribe = subscribeSerialAnalyzer((state) => {
+      if (state.burstHex) {
+        bursts.push({ byteCount: state.byteCount, burstHex: state.burstHex });
+      }
+      if (state.frame) {
+        received.push({
+          fat: state.fat,
+          snf: state.snf,
+          clr: state.clr,
+          water: state.water,
+        });
+      }
+    });
+
+    await connectSerialAnalyzer(undefined, undefined, {
+      analyzerType: "U",
+      forcePicker: true,
+    });
+
+    // Simulate a stray 4-byte noise fragment followed by an inter-burst gap (>250ms)
+    pushRead({ value: Uint8Array.from([0xaa, 0xbb, 0xcc, 0xdd]), done: false });
+    await new Promise((r) => setTimeout(r, 270));
+    expect(received).toEqual([]);
+    expect(bursts[bursts.length - 1].byteCount).toBe(4);
+
+    // Fresh 25-byte EKO Ultra reading split in two chunks (<250ms apart) must start at byte 0
+    pushRead({ value: ekoPacket.slice(0, 11), done: false });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(received).toEqual([]);
+    expect(bursts[bursts.length - 1].byteCount).toBe(11);
+
+    pushRead({ value: ekoPacket.slice(11), done: false });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(received).toEqual([
+      { fat: "06.2", snf: "07.8", clr: "28.4", water: "05.1" },
+    ]);
+    expect(bursts[bursts.length - 1]).toMatchObject({ byteCount: 25 });
+
+    setSerialAnalyzerType("");
+    unsubscribe();
+    await disconnectSerialAnalyzer();
+  });
+
+  test("parses 31-byte Ultra Pro frames into FAT, SNF, CLR, and WATER when Ultra Pro is selected", async () => {
+    expect(isUltraProAnalyzer("P")).toBe(true);
+    expect(isUltraProAnalyzer("Ultra Pro")).toBe(true);
+    expect(isUltraProAnalyzer("L")).toBe(false);
+
+    const ultraFrame = "(06230789123408951111111111111)";
+    expect(ultraFrame).toHaveLength(ANALYZER_FRAME_LENGTH);
+    expect(parseUltraProFrame(ultraFrame)).toEqual({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "12.34",
+      water: "08.95",
+      raw: ultraFrame,
+    });
+    expect(parseAnalyzerFrame(ultraFrame, "P")).toEqual({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "12.34",
+      water: "08.95",
+      raw: ultraFrame,
+    });
+  });
+
+  test("parses variable-length Lacto #...\\r\\n frames across chunks when Lacto is selected", async () => {
+    expect(isLactoAnalyzer("L")).toBe(true);
+    expect(isLactoAnalyzer("Lacto Scan")).toBe(true);
+    expect(isLactoAnalyzer("P")).toBe(false);
+
+    const lactoLine = "#06.23 07.89 26.57 12.34 56.78 90.12 34.56 08.95 ";
+    expect(parseLactoFrame(`${lactoLine}\r\n`)).toEqual({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "26.57",
+      water: "08.95",
+      raw: lactoLine,
+    });
+    expect(extractLactoFrames(`${lactoLine}\r\n#04.10 08.20`)).toEqual({
+      frames: [lactoLine],
+      remainder: "#04.10 08.20",
+    });
+
+    let pushRead;
+    let finishRead;
+    let readStep = 0;
+    const lactoPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: BLUETOOTH_SPP_UUID })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushRead = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushRead?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(lactoPort),
+      getPorts: jest.fn().mockResolvedValue([lactoPort]),
+    };
+
+    const received = [];
+    const unsubscribe = subscribeSerialAnalyzer((state) => {
+      if (state.frame) {
+        received.push({
+          fat: state.fat,
+          snf: state.snf,
+          clr: state.clr,
+          water: state.water,
+        });
+      }
+    });
+
+    await connectSerialAnalyzer(undefined, undefined, {
+      analyzerType: "L",
+      forcePicker: true,
+    });
+
+    const fullPayload = `${lactoLine}\r\n`;
+    pushRead({
+      value: Uint8Array.from(Array.from(fullPayload.slice(0, 20), (c) => c.charCodeAt(0))),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(received).toEqual([]);
+
+    pushRead({
+      value: Uint8Array.from(Array.from(fullPayload.slice(20), (c) => c.charCodeAt(0))),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(received).toEqual([
+      { fat: "06.2", snf: "07.8", clr: "26.57", water: "08.95" },
+    ]);
+
+    setSerialAnalyzerType("");
+    unsubscribe();
+    await disconnectSerialAnalyzer();
+  });
+
+  test("parses Ksheera $...\\r\\n frames extracting F, S, C, W (case-sensitive S vs s)", async () => {
+    expect(isKsheeraAnalyzer("K")).toBe(true);
+    expect(isKsheeraAnalyzer("Ksheera")).toBe(true);
+    expect(isKsheeraAnalyzer("L")).toBe(false);
+    expect(formatAnalyzerModelName("U")).toBe("EKO Ultra");
+    expect(formatAnalyzerModelName("P")).toBe("Ultra Pro");
+    expect(formatAnalyzerModelName("L")).toBe("Lacto Scan");
+    expect(formatAnalyzerModelName("K")).toBe("Ksheera");
+
+    const ksheeraLine =
+      "$4.12!A!COW!F06.23!S07.89!C26.57!P06.23!L26.57!s08.95!W08.95!T01.23!";
+    expect(parseKsheeraFrame(`${ksheeraLine}\r\n`)).toEqual({
+      fat: "06.2",
+      snf: "07.8",
+      clr: "26.57",
+      water: "08.95",
+      raw: ksheeraLine,
+    });
+    expect(extractKsheeraFrames(`${ksheeraLine}\r\n$4.10!`)).toEqual({
+      frames: [ksheeraLine],
+      remainder: "$4.10!",
+    });
+
+    let pushRead;
+    let finishRead;
+    let readStep = 0;
+    const ksheeraPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: BLUETOOTH_SPP_UUID })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushRead = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushRead?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(ksheeraPort),
+      getPorts: jest.fn().mockResolvedValue([ksheeraPort]),
+    };
+
+    const received = [];
+    const unsubscribe = subscribeSerialAnalyzer((state) => {
+      if (state.frame) {
+        received.push({
+          fat: state.fat,
+          snf: state.snf,
+          clr: state.clr,
+          water: state.water,
+        });
+      }
+    });
+
+    await connectSerialAnalyzer(undefined, undefined, {
+      analyzerType: "K",
+      forcePicker: true,
+    });
+
+    const fullPayload = `${ksheeraLine}\r\n`;
+    pushRead({
+      value: Uint8Array.from(Array.from(fullPayload.slice(0, 22), (c) => c.charCodeAt(0))),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(received).toEqual([]);
+
+    pushRead({
+      value: Uint8Array.from(Array.from(fullPayload.slice(22), (c) => c.charCodeAt(0))),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(received).toEqual([
+      { fat: "06.2", snf: "07.8", clr: "26.57", water: "08.95" },
+    ]);
+
+    setSerialAnalyzerType("");
+    unsubscribe();
+    await disconnectSerialAnalyzer();
   });
 });

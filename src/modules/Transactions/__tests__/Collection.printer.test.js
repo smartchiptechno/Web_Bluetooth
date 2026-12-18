@@ -223,4 +223,37 @@ describe("Collection printer check behavior after adding a record", () => {
     expect(mockAutoConnectBluetoothPrinter).not.toHaveBeenCalled();
     expect(mockErrorToast).not.toHaveBeenCalled();
   });
+
+  test("does not interrupt saving record when connected printer is slow or fails to print", async () => {
+    let rejectPrint;
+    mockPrintMilkReceipt.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectPrint = reject;
+        }),
+    );
+    mockPrinterState = {
+      supported: true,
+      connected: true,
+      status: "connected",
+      deviceName: "BT-Printer-1",
+      deviceId: "printer-1",
+      transport: "ble",
+      storedDevices: [],
+      activeStoredDevice: null,
+    };
+
+    render(<CollectionPage />);
+    await fillAndSubmitRecord();
+
+    // Form already reset after saving without waiting on receipt print
+    await waitFor(() => expect(getInputByName("code").value).toBe(""));
+    expect(mockPrintMilkReceipt).toHaveBeenCalledTimes(1);
+
+    rejectPrint(new Error("Printer offline"));
+    await waitFor(() =>
+      expect(mockErrorToast).toHaveBeenCalledWith("Printer offline"),
+    );
+    expect(mockErrorToast).not.toHaveBeenCalledWith("Error adding record");
+  });
 });

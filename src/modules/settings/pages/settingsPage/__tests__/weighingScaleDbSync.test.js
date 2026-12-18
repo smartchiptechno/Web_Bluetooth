@@ -173,10 +173,12 @@ describe("Weighing scale settings DB persistence", () => {
     } = require("../../../../../shared/utils/serialScale");
     const {
       disconnectSerialAnalyzer,
+      setSerialAnalyzerType,
     } = require("../../../../../shared/utils/serialAnalyzer");
     const {
       disconnectBluetoothPrinter,
     } = require("../../../../../shared/utils/bluetoothPrinter");
+    setSerialAnalyzerType("");
     await disconnectSerialScale();
     await disconnectSerialAnalyzer();
     await disconnectBluetoothPrinter();
@@ -1342,7 +1344,7 @@ describe("Weighing scale settings DB persistence", () => {
         getReader: jest.fn(() => ({
           read: jest.fn(() => {
             readCall += 1;
-            if (readCall === 1) {
+            if (readCall <= 2) {
               return new Promise((resolve) => {
                 pushChunk = resolve;
               });
@@ -1368,6 +1370,14 @@ describe("Weighing scale settings DB persistence", () => {
       decode(value) {
         return value ? String.fromCharCode(...value) : "";
       }
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        analyzer: "L",
+      },
     };
 
     render(<SettingsPage />);
@@ -1396,6 +1406,15 @@ describe("Weighing scale settings DB persistence", () => {
     expect(
       await screen.findByText(/Parsed -> FAT: 4\.2% \| SNF: 8\.5%/i)
     ).toBeInTheDocument();
+
+    const secondFrame = "(05.109.00029.0000.00000000000)";
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(secondFrame, (c) => c.charCodeAt(0))
+      ),
+      done: false,
+    });
+    await waitFor(() => expect(dataBox.value).toBe(secondFrame));
 
     fireEvent.click(screen.getByRole("button", { name: /^Clear$/i }));
     expect(dataBox.value).toBe("");
@@ -2037,7 +2056,7 @@ describe("Weighing scale settings DB persistence", () => {
         getReader: jest.fn(() => ({
           read: jest.fn(() => {
             readCall += 1;
-            if (readCall === 1) {
+            if (readCall <= 2) {
               return new Promise((resolve) => {
                 pushChunk = resolve;
               });
@@ -2072,6 +2091,7 @@ describe("Weighing scale settings DB persistence", () => {
       serverSettings: {
         ...mockDeviceData.serverSettings,
         fatMode: "1",
+        analyzer: "L",
         useCowSnf: "Y",
       },
       milkAnalyzerSettings: {
@@ -2097,7 +2117,9 @@ describe("Weighing scale settings DB persistence", () => {
       expect(el).toBeInTheDocument();
       return el;
     });
-    const snfInput = document.querySelector('input[name="snf"]');
+    expect(
+      screen.getByText(/Analyzer connected \(AUTO\): waiting for data\./i),
+    ).toBeInTheDocument();
 
     const frame = "(04.208.50028.0000.00000000000)";
     pushChunk({
@@ -2106,12 +2128,431 @@ describe("Weighing scale settings DB persistence", () => {
     });
 
     await waitFor(() => expect(fatInput.value).toBe("4.2"));
-    expect(snfInput.value).toBe("8.5");
+    expect(
+      screen.queryByText(/Analyzer connected \(AUTO\): waiting for data\./i),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('input[name="snf"]').value).toBe("8.5");
 
     unmount();
     const {
       disconnectSerialAnalyzer,
     } = require("../../../../../shared/utils/serialAnalyzer");
+    await disconnectSerialAnalyzer();
+    if (origDecoder) global.TextDecoder = origDecoder;
+    else delete global.TextDecoder;
+    delete navigator.serial;
+  });
+
+  test("CollectionPage parses 25-byte EKO Ultra hex frames when selected analyzer is EKO Ultra", async () => {
+    let pushChunk;
+    let finishRead;
+    let readStep = 0;
+    const ekoPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: "bt-analyzer-eko" })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(ekoPort),
+      getPorts: jest.fn().mockResolvedValue([ekoPort]),
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "B" }],
+      snfBufTable: { "6.2": [{ "7.8": 58.25 }] },
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        fatMode: "1",
+        analyzer: "U",
+        useBufSnf: "Y",
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "BT-Analyzer",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const codeInput = document.querySelector('input[name="code"]');
+    fireEvent.change(codeInput, { target: { name: "code", value: "1" } });
+    fireEvent.blur(codeInput);
+
+    const fatInput = await waitFor(() => {
+      const el = document.querySelector('input[name="fat"]');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+
+    const ekoPacket = new Uint8Array(25);
+    expect(screen.getByText("EKO Ultra")).toBeInTheDocument();
+    ekoPacket.set([0x06, 0x23, 0x07, 0x89, 0x28, 0x45, 0x05, 0x10], 0);
+    pushChunk({ value: ekoPacket.slice(0, 10), done: false });
+    await new Promise((r) => setTimeout(r, 10));
+    pushChunk({ value: ekoPacket.slice(10), done: false });
+
+    await waitFor(() => expect(fatInput.value).toBe("06.2"));
+    expect(document.querySelector('input[name="snf"]').value).toBe("07.8");
+    expect(document.querySelector('input[name="clr"]').value).toBe("28.4");
+    expect(document.querySelector('input[name="water"]').value).toBe("05.1");
+
+    unmount();
+    const {
+      disconnectSerialAnalyzer,
+      setSerialAnalyzerType,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    setSerialAnalyzerType("");
+    await disconnectSerialAnalyzer();
+    delete navigator.serial;
+  });
+
+  test("CollectionPage parses 31-byte Ultra Pro frames into FAT, SNF, CLR, WATER, and computes rate", async () => {
+    let pushChunk;
+    let finishRead;
+    let readStep = 0;
+    const ultraPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: "bt-analyzer-ultra" })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(ultraPort),
+      getPorts: jest.fn().mockResolvedValue([ultraPort]),
+    };
+    const origDecoder = global.TextDecoder;
+    global.TextDecoder = class {
+      decode(value) {
+        return value ? String.fromCharCode(...value) : "";
+      }
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "B" }],
+      snfBufTable: { "6.2": [{ "7.8": 59.0 }] },
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        fatMode: "1",
+        analyzer: "P",
+        useBufSnf: "Y",
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "BT-UltraPro",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const codeInput = document.querySelector('input[name="code"]');
+    fireEvent.change(codeInput, { target: { name: "code", value: "1" } });
+    fireEvent.blur(codeInput);
+
+    const fatInput = await waitFor(() => {
+      const el = document.querySelector('input[name="fat"]');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+
+    const ultraFrame = "(06230789123408951111111111111)";
+    pushChunk({
+      value: Uint8Array.from(Array.from(ultraFrame, (c) => c.charCodeAt(0))),
+      done: false,
+    });
+
+    await waitFor(() => expect(fatInput.value).toBe("06.2"));
+    expect(document.querySelector('input[name="snf"]').value).toBe("07.8");
+    expect(document.querySelector('input[name="clr"]').value).toBe("12.34");
+    expect(document.querySelector('input[name="water"]').value).toBe("08.95");
+    await waitFor(() => {
+      const rateInput = document.querySelector('input[name="rate"]');
+      expect(rateInput).toBeInTheDocument();
+      expect(rateInput.value).toBe("59.00");
+    });
+
+    unmount();
+    const {
+      disconnectSerialAnalyzer,
+      setSerialAnalyzerType,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    setSerialAnalyzerType("");
+    await disconnectSerialAnalyzer();
+    if (origDecoder) global.TextDecoder = origDecoder;
+    else delete global.TextDecoder;
+    delete navigator.serial;
+  });
+
+  test("CollectionPage parses variable-length Lacto #...\\r\\n frames into FAT, SNF, CLR, WATER, and computes rate", async () => {
+    let pushChunk;
+    let finishRead;
+    let readStep = 0;
+    const lactoPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: "bt-analyzer-lacto" })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(lactoPort),
+      getPorts: jest.fn().mockResolvedValue([lactoPort]),
+    };
+    const origDecoder = global.TextDecoder;
+    global.TextDecoder = class {
+      decode(value) {
+        return value ? String.fromCharCode(...value) : "";
+      }
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "B" }],
+      snfBufTable: { "6.2": [{ "7.8": 59.0 }] },
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        fatMode: "1",
+        analyzer: "L",
+        useBufSnf: "Y",
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "BT-Lacto",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const codeInput = document.querySelector('input[name="code"]');
+    fireEvent.change(codeInput, { target: { name: "code", value: "1" } });
+    fireEvent.blur(codeInput);
+
+    const fatInput = await waitFor(() => {
+      const el = document.querySelector('input[name="fat"]');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+
+    const lactoPayload = "#06.23 07.89 26.57 12.34 56.78 90.12 34.56 08.95 \r\n";
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(lactoPayload.slice(0, 18), (c) => c.charCodeAt(0)),
+      ),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(lactoPayload.slice(18), (c) => c.charCodeAt(0)),
+      ),
+      done: false,
+    });
+
+    await waitFor(() => expect(fatInput.value).toBe("06.2"));
+    expect(document.querySelector('input[name="snf"]').value).toBe("07.8");
+    expect(document.querySelector('input[name="clr"]').value).toBe("26.57");
+    expect(document.querySelector('input[name="water"]').value).toBe("08.95");
+    await waitFor(() => {
+      const rateInput = document.querySelector('input[name="rate"]');
+      expect(rateInput).toBeInTheDocument();
+      expect(rateInput.value).toBe("59.00");
+    });
+
+    unmount();
+    const {
+      disconnectSerialAnalyzer,
+      setSerialAnalyzerType,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    setSerialAnalyzerType("");
+    await disconnectSerialAnalyzer();
+    if (origDecoder) global.TextDecoder = origDecoder;
+    else delete global.TextDecoder;
+    delete navigator.serial;
+  });
+
+  test("CollectionPage parses Ksheera $...\\r\\n frames into FAT, SNF, CLR, WATER, and computes rate", async () => {
+    let pushChunk;
+    let finishRead;
+    let readStep = 0;
+    const ksheeraPort = {
+      open: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+      getInfo: jest.fn(() => ({ bluetoothServiceClassId: "bt-analyzer-ksheera" })),
+      readable: {
+        getReader: jest.fn(() => ({
+          read: jest.fn(() => {
+            readStep += 1;
+            if (readStep <= 2) {
+              return new Promise((resolve) => {
+                pushChunk = resolve;
+              });
+            }
+            return new Promise((resolve) => {
+              finishRead = resolve;
+            });
+          }),
+          cancel: jest.fn(async () => {
+            pushChunk?.({ done: true });
+            finishRead?.({ done: true });
+          }),
+          releaseLock: jest.fn(),
+        })),
+      },
+    };
+    navigator.serial = {
+      requestPort: jest.fn().mockResolvedValue(ksheeraPort),
+      getPorts: jest.fn().mockResolvedValue([ksheeraPort]),
+    };
+    const origDecoder = global.TextDecoder;
+    global.TextDecoder = class {
+      decode(value) {
+        return value ? String.fromCharCode(...value) : "";
+      }
+    };
+
+    mockDeviceData = {
+      ...mockDeviceData,
+      members: [{ CODE: 1, MEMBERNAME: "Member 1", MILKTYPE: "B" }],
+      snfBufTable: { "6.2": [{ "7.8": 59.0 }] },
+      serverSettings: {
+        ...mockDeviceData.serverSettings,
+        fatMode: "1",
+        analyzer: "K",
+        useBufSnf: "Y",
+      },
+      milkAnalyzerSettings: {
+        baudRate: 9600,
+        dataBits: 8,
+        parityBit: "none",
+        stopBit: 1,
+        selectedAnalyzer: "BT-Ksheera",
+        autoConnect: true,
+      },
+    };
+
+    const { unmount } = render(<CollectionPage />);
+
+    await screen.findByRole("button", { name: /Disconnect Analyzer/i });
+
+    const codeInput = document.querySelector('input[name="code"]');
+    fireEvent.change(codeInput, { target: { name: "code", value: "1" } });
+    fireEvent.blur(codeInput);
+
+    const fatInput = await waitFor(() => {
+      const el = document.querySelector('input[name="fat"]');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+
+    const ksheeraPayload =
+      "$4.12!A!COW!F06.23!S07.89!C26.57!P06.23!L26.57!s08.95!W08.95!T01.23!\r\n";
+    expect(screen.getByText("Ksheera")).toBeInTheDocument();
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(ksheeraPayload.slice(0, 20), (c) => c.charCodeAt(0)),
+      ),
+      done: false,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    pushChunk({
+      value: Uint8Array.from(
+        Array.from(ksheeraPayload.slice(20), (c) => c.charCodeAt(0)),
+      ),
+      done: false,
+    });
+
+    await waitFor(() => expect(fatInput.value).toBe("06.2"));
+    expect(document.querySelector('input[name="snf"]').value).toBe("07.8");
+    expect(document.querySelector('input[name="clr"]').value).toBe("26.57");
+    expect(document.querySelector('input[name="water"]').value).toBe("08.95");
+    await waitFor(() => {
+      const rateInput = document.querySelector('input[name="rate"]');
+      expect(rateInput).toBeInTheDocument();
+      expect(rateInput.value).toBe("59.00");
+    });
+
+    unmount();
+    const {
+      disconnectSerialAnalyzer,
+      setSerialAnalyzerType,
+    } = require("../../../../../shared/utils/serialAnalyzer");
+    setSerialAnalyzerType("");
     await disconnectSerialAnalyzer();
     if (origDecoder) global.TextDecoder = origDecoder;
     else delete global.TextDecoder;
